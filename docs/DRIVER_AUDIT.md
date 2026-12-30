@@ -1,0 +1,348 @@
+# SiliconBSD — Hardware & Driver Audit
+
+Status: living document, last reviewed 2026-12-28.
+Target machine: **MacBook Air (M1, 2020)** — Apple M1 (`T8103`), board `j274`.
+
+This document inventories every hardware block relevant to SiliconBSD Base and
+records: what Asahi Linux has, what FreeBSD 15.2 already has, which Linux
+APIs are required, whether LinuxKPI covers them, and the chosen integration
+approach. "Status" uses the project status vocabulary (see README).
+
+---
+
+## 1. Inventory summary
+
+| # | Subsystem | Asahi reference (`AsahiLinux/linux` `asahi`) | FreeBSD 15.2 (verified in `src.txz`) | Approach | Status |
+|---|---|---|---|---|---|
+| 1 | CPU bring-up / SMP / timers | `arch/arm64` + `irq-apple-aic.c` | FIQs, spin-table, M1/M2 part IDs, AIC v1, FIQ timer, `std.apple` | Reuse FreeBSD arm64 + AIC; validate in Milestone 2 | Researching |
+| 2 | Interrupt controller (AIC v1) | `drivers/irqchip/irq-apple-aic.c` | `sys/arm64/apple/apple_aic.c` (`apple,aic`) | Already upstream; test on hardware later | In upstream (not hardware-tested) |
+| 3 | Interrupt controller (AIC v2) | same (t602x multi-die) | none (v1 driver has untested die scaffolding) | Not needed for M1; future | Not researched |
+| 4 | UART (serial console) | `tty/serial/samsung_tty.c` (s5l) | `sys/arm64/apple/exynos_uart.c` (`apple,s5l-uart`) | Already upstream | In upstream (not hardware-tested) |
+| 5 | Watchdog / reset | `drivers/watchdog/apple_wdt.c` | `sys/arm64/apple/apple_wdog.c` (`apple,wdt`) | Already upstream | In upstream (not hardware-tested) |
+| 6 | GPIO / pinctrl | `drivers/pinctrl/pinctrl-apple-gpio.c` | `sys/arm64/apple/apple_pinctrl.c` (`apple,pinctrl`) | Already upstream (no GPIO IRQs) | In upstream (not hardware-tested) |
+| 7 | DART IOMMU | `drivers/iommu/apple-dart.c` | none | Native FreeBSD driver (or bypass mode where allowed) | Not implemented |
+| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD driver reusing Asahi register knowledge + FreeBSD NVMe core | Not implemented |
+| 9 | PCIe host bridge | `drivers/pci/controller/pcie-apple.c` | `pci_host_generic_fdt.c` lacks `apple,pcie`; no Apple host driver | Native FreeBSD host driver (ECAM core + Apple init + MSI) | Not implemented |
+| 10 | USB3 / USB-C (DWC3 + ATC PHY) | `usb/dwc3/dwc3-apple.c`, `phy/apple/atc.c`, `dptx.c` | `dwc3.c` core + Rockchip/Allwinner glue; no ATC PHY | Native glue driver + USB PHY/Type-C work | Not implemented |
+| 11 | Thunderbolt / USB4 | `drivers/thunderbolt/apple.c` + Linux Thunderbolt/USB4 core | none | Research only; depends on a USB4 subsystem that does not exist in FreeBSD | Not implemented (blocked on subsystem) |
+| 12 | Internal keyboard | `hid/spi-hid/spi-hid-apple-*.c` + `spi/spi-apple.c` | `spibus`, `hidbus`, `hkbd`; no Apple SPI driver / SPI-HID | Port `spi-apple` + SPI-HID transport to `spibus`/`hidbus` | Not implemented |
+| 13 | Trackpad | same SPI-HID stack | `hmt` exists for HID multitouch; no SPI-HID | Port SPI-HID + HID multitouch quirks | Not implemented |
+| 14 | Display / TTY | `gpu/drm/apple/dcp.c` + IOMFB; or m1n1 framebuffer | `vt(4)` + `simplefb` (FDT `simple-framebuffer`) | Phase 1: simple framebuffer handoff from m1n1/U-Boot; Phase 2: native DCP | Not implemented |
+| 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD SMC driver (MIT-licensed option available) | Not implemented |
+| 16 | SPMI / PMIC / regulators / battery | `spmi/spmi-apple-controller.c`, PMIC drivers | none | Native SPMI controller + regulator framework work | Not implemented |
+| 17 | Power mgmt / cpufreq / cpuidle | `cpufreq/apple-soc-cpufreq.c`, `pmdomain/apple/*`, `soc/apple/apple-pmgr-misc.c` | none (no cpufreq on Apple) | Native PMGR driver; cpuidle via WFI | Not implemented |
+| 18 | CPU coprocessors (RTKit, SART, ASC mailboxes) | `soc/apple/rtkit.c`, `rtkit-helper.c`, `sart.c`, `mailbox.c` | none | Native FreeBSD RTKit/SART core (needed by ANS2, DCP, ACIO, SEP) | Not implemented |
+| 19 | Ethernet (Mac mini/iMac only) | `stmmac` glue | `bge` mentioned in `std.apple` | Not applicable to MacBook Air; out of scope | Not researched |
+| 20 | Wi-Fi (Broadcom) | brcmfmac (upstream) | LinuxKPI `linuxkpi_wlan` exists in base; no arm64 port wiring | Future; LinuxKPI Wi-Fi possible | Not implemented |
+| 21 | Bluetooth | hci_bcm (upstream) | none | Future | Not implemented |
+| 22 | GPU (AGX) | `gpu/drm/asahi` (Rust, DRM) | none usable on arm64 (DRM ports amd64-only) | Future; see `GPU_ROADMAP.md` | Future |
+| 23 | Audio / speakers / mic / camera | ASoC Apple codecs | none | Future | Not implemented |
+
+Legend: "In upstream" means the code exists in FreeBSD 15.2 source and
+compiles in `GENERIC`; it has **not** been tested on physical Apple hardware
+by this project.
+
+---
+
+## 2. Per-subsystem analysis
+
+### 2.1 Boot, CPU initialization, SMP, timers (Priority 1)
+
+* **Hardware**: Apple M1 `T8103`: 4 performance cores (Firestorm) + 4
+  efficiency cores (Icestorm); no EL3; iBoot starts m1n1 at EL2; architected
+  generic timer interrupts are routed to FIQ; secondary cores start at an
+  RVBAR set through PMGR registers (`/arm-io/pmgr`, CPU start block offset
+  `0x54000` on M1) and then spin on a release address.
+* **Asahi**: m1n1 `src/smp.c` + `src/cpu_regs.h` + `src/pmgr.c` set RVBAR,
+  start secondary cores, provide a spin table and patch `cpu-release-addr` into
+  the DT (`src/kboot.c`). U-Boot does not reimplement SMP bring-up; it boots on
+  the boot CPU and relies on the DT.
+* **FreeBSD 15.2**: has FIQ support, spin-table (`mp_machdep.c` probes
+  `enable-method = "spin-table"` and `cpu-release-addr`), Apple CPU part IDs
+  (M1/M2), `SOC_APPLE_T8103`, `apple_aic.c` with FIQ-based timers and IPIs.
+  PSCI is preferred when present; Apple DT uses spin-table.
+* **Required Linux APIs**: none for FreeBSD — this is native arm64 code.
+* **Gaps / work**: verify DT handoff preserves `cpu-release-addr` and spin
+  table convention from m1n1 through U-Boot; validate `hw.ncpu == 8` on
+  hardware; check `kern.cfg.order` and memory map handling; add M3/M4 part
+  IDs only when upstream accepts them.
+* **Approach**: reuse FreeBSD arm64 + AIC; integrate m1n1/U-Boot in
+  Milestone 2.
+* **Status**: Researching (source-level audit done; VM baseline tested;
+  physical boot not attempted).
+
+### 2.2 Interrupt controller — AIC
+
+* **Hardware**: Apple Interrupt Controller (AIC v1 on T8103): per-IRQ target
+  CPU masks, set/clear register pairs, IPI registers (`IPI_SEND`, `IPI_ACK`,
+  `IPI_MASK_SET/CLR`), event register (`AIC_EVENT`), EL1 system register IPI
+  status. Apple timer interrupts bypass AIC and go straight to FIQ.
+* **Asahi**: `drivers/irqchip/irq-apple-aic.c` (supports AIC v1 and v2).
+* **FreeBSD**: `sys/arm64/apple/apple_aic.c`, compatible `apple,aic`,
+  compiled with `SOC_APPLE_T8103`. Prints `Found %d interrupts, %d die`
+  at attach. Fast IPIs use `s3_5_c15_c0_0/1` etc.
+* **LinuxKPI**: not applicable (native driver exists).
+* **Approach**: keep upstream driver; fix bugs upstream where found; AIC v2 is
+  future (M2 Pro/Max and later; not needed for MacBook Air M1).
+* **Status**: In upstream (compiles in GENERIC; not hardware-tested).
+
+### 2.3 UART console
+
+* **Hardware**: `apple,s5l-uart` (Samsung-style UART with Apple-specific
+  differences); used for the M1 debug serial console (accessible through the
+  USB-C debug port on M1 machines with a specialized cable/adapter — verify
+  exact requirement) and as `/dev/ttyu0` if exposed via DT `stdout-path`.
+* **FreeBSD**: `sys/arm64/apple/exynos_uart.c` (compat `apple,s5l-uart`).
+* **Approach**: reuse; ensure U-Boot's DT `/chosen/stdout-path` selects the
+  UART node when a serial console is wanted.
+* **Status**: In upstream (not hardware-tested).
+
+### 2.4 Watchdog / reset
+
+* **FreeBSD**: `apple_wdog.c` (`apple,wdt`), disarms on attach, provides
+  `watchdog(9)` and a reset handler. Note: a proper poweroff likely needs the
+  SMC driver (§2.15).
+* **Status**: In upstream (not hardware-tested).
+
+### 2.5 GPIO / pinctrl
+
+* **FreeBSD**: `apple_pinctrl.c` (`apple,pinctrl`), ported from OpenBSD;
+  provides GPIO get/set, no interrupt support. Used by PCIe PERST and other
+  signals once those drivers exist.
+* **Gap**: GPIO interrupts (needed by some peripherals, e.g. Type-C/DP alt
+  mode, possibly trackpad IRQ? — trackpad uses SPI IRQ via AIC).
+* **Status**: In upstream (no IRQ support).
+
+### 2.6 DART IOMMU
+
+* **Asahi**: `drivers/iommu/apple-dart.c` (1787 lines), `GPL-2.0-only`.
+  Variants: DART (DMA), DART-DCP, DART-DISP0, DART-DISP1, DART-DCPEXT,
+  DART-USB? (check `apple_dart_hw` table). Linux IOMMU framework based.
+* **FreeBSD**: no DART driver. `sys/arm64/iommu` is SMMUv3-specific;
+  `sys/dev/iommu` provides busdma/iommu domain hooks.
+* **LinuxKPI**: none needed/available for IOMMU; porting is native work.
+* **Strategy**: Start with "bypass" mode for DARTs that allow it (as planned
+  in the original FreeBSD `std.apple` commit, D39823), then implement a proper
+  DART driver with page tables for the stream IDs used by ANS2 (NVMMU/SART),
+  DCP, and DWC3. Until then, driver DMA must be physically contiguous or
+  restricted to RAM the DART can access (check whether bypass is enabled by
+  default from iBoot/m1n1 for each DART).
+* **Status**: Not implemented.
+
+### 2.7 Internal storage — Apple ANS2 (Priority 2)
+
+* **Hardware**: Apple's own NVMe-compatible controller ("ANS2") on T8103,
+  DT node `apple,t8103-nvme-ans2`. Not a PCI device. It is an RTKit
+  coprocessor with:
+  * coprocessor control (`APPLE_ANS_COPROC_CPU_CONTROL` 0x44),
+  * boot status (`0x1300`, OK = `0xde71ce55`),
+  * admin/IO queue doorbells (`0x1004`, `0x100c`),
+  * linear SQ registers for T8103 (`0x24908`), NVMMU (`0x28100`),
+  * per-command TCBs with NVMMU permission bits and DMA flags,
+  * SART (Apple's DMA remapper) to map buffers, and DART for the controller's
+    own master side.
+* **Asahi**: `drivers/nvme/host/apple.c` (1831 lines, `GPL-2.0`) + RTKit/SART
+  (`drivers/soc/apple/rtkit.c`, `sart.c`, dual MIT). It implements
+  `nvme_ctrl_ops` with its own queue handling; on shutdown it stops the
+  firmware (matching U-Boot/m1n1 convention that ANS is handed off with
+  firmware shut down). No firmware blob is loaded by the driver.
+* **FreeBSD 15.2**: `nvme(4)` supports PCI-attached NVMe and Apple T2 ANS2
+  quirks (`QUIRK_APPLE_SHARED_CID_SPACE`, `QUIRK_APPLE_NO_ASYNC_EVENT`,
+  `QUIRK_APPLE_SINGLE_VECTOR`, `QUIRK_APPLE_IDENTIFY_CNS_BROKEN`), but there
+  is no platform/Apple Si driver.
+* **LinuxKPI feasibility**: poor. The driver is deeply tied to Linux
+  `nvme_ctrl_ops`, blk-mq, dma-mapping, and RTKit. Reusing it via LinuxKPI
+  would require porting the NVMe core and blk-mq to FreeBSD's LinuxKPI — not
+  practical.
+* **Chosen approach**: native FreeBSD driver (`apple_ans` / `ans2`), reusing
+  FreeBSD `nvme(4)`'s admin/IO command structures (`nvme_command`,
+  `nvme_completion`, `nvme_qpair`) and modelling the controller as a
+  platform-attached NVMe controller. Needed pieces: RTKit client, SART
+  mapping, NVMMU/TCB submission path, interrupt handling, shutdown/reset
+  convention, `geom`/CAM integration via `nvme_ns` style disk attachment.
+* **Licensing**: `apple.c` is `GPL-2.0`; options are (a) a GPL-2.0 kernel
+  module port with source published and attribution, or (b) a clean native
+  implementation written from the hardware behaviour documented here and in
+  the Asahi source (facts/register layouts are not copyrightable; code is).
+  Decision deferred until prototyping; document either way.
+* **Testing**: Milestone 1–2: none on hardware. Can partially unit-test TCB
+  and queue logic in a VM harness with fake registers; real validation only
+  on physical M1 with user approval (read-only first).
+* **Status**: Not implemented.
+
+### 2.8 PCIe host bridge
+
+* **Asahi**: `drivers/pci/controller/pcie-apple.c` (1012 lines, `GPL-2.0`),
+  `apple,pcie` (t8103) and `apple,t6020-pcie`. Hardware is ECAM compatible
+  after: power/clock enable, PHY configuration, register pokes, port setup,
+  MSI mapping and IRQ handling per port.
+* **FreeBSD**: `pci_host_generic_fdt.c` supports `pci-host-ecam-generic` and
+  a few vendor variants. The Apple DT node may expose `pci-host-ecam-generic`
+  child ranges, but the controller must be brought out of reset and its
+  clocks/power/PHY enabled first, so a dedicated driver is required
+  (attaching the generic ECAM driver as a child, similar to other vendor
+  glue).
+* **Dependencies**: clock/reset/power-domain handling for PCIe cores (PMGR),
+  GPIO (PERST), phy (PCIe PHY), AIC interrupts, MSI controller (Apple PCIe
+  MSI is implemented inside the PCIe block; check `pcie-apple.c` — it uses
+  `msi_domain` with a custom MSI chip).
+* **Status**: Not implemented.
+
+### 2.9 USB3 / USB-C / DWC3 + ATC PHY
+
+* **Asahi**: `drivers/usb/dwc3/dwc3-apple.c` (523 lines, `GPL-2.0`,
+  `apple,t8103-dwc3`), `drivers/phy/apple/atc.c` (2552 lines,
+  `GPL-2.0 OR BSD-2-Clause`, `apple,t8103-atcphy`), `dptx.c`, Type-C class
+  integration.
+* **FreeBSD**: `dwc3.c` core (`snps,dwc3`) exists, with glue for Rockchip and
+  Allwinner; FreeBSD has `sys/dev/phy` (USB PHY class); no Apple ATC PHY
+  driver and no Type-C framework (FreeBSD has `sys/dev/usb/template` and
+  `usbconfig`, no TCPM equivalent).
+* **Approach**: native `dwc3-apple` glue + native ATC PHY driver (dual-licensed
+  file allows BSD-2-Clause reuse with attribution). USB2 likely relies on the
+  same ATC PHY block (USB2 PHY inside ATC). Type-C role switching/DP alt mode
+  needs an Apple-specific Type-C/PD driver (hardware is SPMI PMIC + ATC
+  tunables); for Base, host-mode USB3 (and USB2) on the Type-C ports is the
+  goal, not DisplayPort alt mode.
+* **Status**: Not implemented.
+
+### 2.10 Thunderbolt / USB4
+
+* **Asahi**: `drivers/thunderbolt/apple.c` (1028 lines, `GPL-2.0`) boots the
+  ACIO RTKit coprocessor (needs RTKit + tunables + SRAM shared memory) and
+  registers an NHI with the Linux Thunderbolt/USB4 subsystem (`drivers/thunderbolt`,
+  dozens of files: `nhi.c`, `tb.c`, `tunnel.c`, `usb4.c`, `switch.c`,
+  `domain.c`, `lc.c`, ...).
+* **FreeBSD**: nothing comparable. FreeBSD has no Thunderbolt/USB4 subsystem.
+* **Approach**: out of scope until USB3/DWC3, RTKit, DART, and power management
+  exist. Any "Thunderbolt support" claim requires hardware testing with a real
+  TB/USB4 device; USB-C USB3 operation does **not** constitute Thunderbolt
+  support.
+* **Status**: Not implemented (blocked on missing subsystem).
+
+### 2.11 Internal keyboard and trackpad (Priority 4)
+
+* **Hardware**: M1 MacBook Air keyboard and trackpad are HID-over-SPI devices
+  behind Apple's SPI controller (`apple,t8103-spi`, `apple,spi`), exposed via
+  the `apple,spi-hid-transport` DT node; the SMC provides GPIOs/power for
+  them.
+* **Asahi**: `drivers/spi/spi-apple.c` (`GPL-2.0`), `drivers/hid/spi-hid/`
+  (`spi-hid-apple-core.c`, `spi-hid-apple-of.c`, `spi-hid-apple.h`,
+  `GPL-2.0`), plus `hid-apple` for USB keyboards.
+* **FreeBSD**: `spibus` + `spibus` controller drivers exist; `hidbus` +
+  `hkbd`/`hmt` exist for USB/Bluetooth HID; no SPI-HID transport, no Apple
+  SPI controller driver.
+* **Approach**: port `spi-apple` as a `spibus` controller (native, BSD) and
+  implement a SPI-HID transport on top of `spibus` that feeds `hidbus`
+  (native). Both need RTKit? No — SMC GPIO for power/reset? The SPI-HID
+  devices are powered by always-on rails, but keyboard backlight and some
+  resets go through the SMC/pinctrl (verify). Keyboard reports are standard
+  HID usages; trackpad reports vendor-specific multitouch that `hmt` may not
+  understand out of the box — basic pointer/tap support may need a small
+  driver.
+* **Fallback**: external USB keyboard via USB (depends on USB support).
+* **Status**: Not implemented.
+
+### 2.12 Internal display and text console (Priority 5)
+
+* **Hardware**: Display Controller Processor (DCP) — an RTKit coprocessor with
+  IOMFB (display pipe manager), system, IBOOT, DPTX, AV endpoints; display
+  pipeline (DISP0/DISP1? on M1 one internal panel + external via DPTX).
+  `apple,dcp` DT node with `apple,firmware-version`/`apple,firmware-compat`
+  properties and `/chosen` framebuffer info from iBoot/m1n1.
+* **Asahi**: `drivers/gpu/drm/apple/dcp.c` + `iomfb*.c` etc.
+  (`GPL-2.0-only OR MIT`), a DRM driver using RTKit; but m1n1's
+  `src/dcp.c`/`dcp_iboot.c`/`fb.c` can already set up a linear framebuffer
+  through iBoot's DCP state and hand over its address/size.
+* **FreeBSD**: `vt(4)` with `simplefb` backend (`vt_simplefb`, `fdt`) reading
+  a `simple-framebuffer` child of `/chosen` (width/height/stride/format).
+  There is no EFI GOP framebuffer support on arm64 (loader does not expose
+  one) and no DCP driver.
+* **Chosen approach**:
+  1. Milestone 4a: have m1n1/U-Boot leave a framebuffer and insert a
+     `simple-framebuffer` node in `/chosen` (or fix up the DT) so FreeBSD's
+     `simplefb` + `vt(4)` renders the TTY with zero display driver work.
+     Validate the FreeBSD side with a synthetic DTB in QEMU.
+  2. Milestone 4b: if needed, write a native DCP "framebuffer provider"
+     driver (RTKit endpoint / IOMFB modeset or iBoot endpoint handoff) that
+     registers the same `simple-framebuffer` node or a vt backend directly.
+  3. GPU acceleration (AGX) remains future work.
+* **Serial fallback**: UART console via `apple,s5l-uart`.
+* **Status**: Not implemented.
+
+### 2.13 SMC, SPMI, PMGR, RTKit/SART
+
+* **SMC** (`apple,smc` / `apple,t8103-smc`, `drivers/mfd/macsmc.c`,
+  `GPL-2.0-only OR MIT`): mailbox-based; provides RTC, hwmon, reboot/poweroff,
+  GPIO cells. FreeBSD has none of it. Needed for clean shutdown/poweroff,
+  battery/thermal monitoring.
+* **SPMI** (`apple,t8103-spmi`, `drivers/spmi/spmi-apple-controller.c`,
+  `GPL-2.0`): needed to reach PMICs (regulators, RTC? — verify which devices
+  are on SPMI vs SMC on M1). FreeBSD has no SPMI bus.
+* **PMGR / power domains / cpufreq** (`pmdomain/apple/pmgr-pwrstate.c`,
+  `cpufreq/apple-soc-cpufreq.c`): power gating for PCIe, DCP, ANS, USB, etc.
+  Without PMGR power-domain control, many blocks will not come out of reset or
+  will fault on access. This is a critical dependency for PCIe/USB/DCP/ANS.
+* **RTKit / SART** (`drivers/soc/apple/rtkit.c`, `sart.c`,
+  `GPL-2.0-only OR MIT` — dual licensed, can be reused under MIT terms with
+  attribution): RTKit is the coprocessor management protocol over ASC
+  mailboxes used by ANS2, DCP, ACIO (Thunderbolt), SMC? (SMC has its own
+  mailbox protocol), SEP. SART remaps DMA for ANS2. Native FreeBSD
+  implementation is a foundational Milestone 3 item.
+* **Status**: Not implemented.
+
+### 2.14 Networking
+
+* **Wi-Fi / Bluetooth**: Broadcom chips on PCIe (Wi-Fi) and UART (BT); Linux
+  `brcmfmac` could theoretically be used via LinuxKPI (FreeBSD base includes
+  `linuxkpi_wlan` for `iwlwifi` etc.), but this first requires PCIe (Wi-Fi is
+  on PCIe), plus firmware files from macOS/Linux firmware packages. Not a
+  Base milestone-1 requirement. Status: Not implemented.
+* **Ethernet**: only Mac mini/iMac (not in scope for MacBook Air M1).
+
+### 2.15 GPU (future)
+
+See `docs/GPU_ROADMAP.md`. Status: Future development / not implemented.
+
+---
+
+## 3. LinuxKPI assessment
+
+FreeBSD 15.2 ships LinuxKPI in base: `sys/compat/linuxkpi/common` (~hundreds
+of headers under `include/linux/`), module `sys/modules/linuxkpi`, plus
+`linuxkpi_wlan`, `linuxkpi_video`, `linuxkpi_hdmi`. LinuxKPI is used in
+practice by out-of-tree ports (`graphics/drm-*-kmod` for amdgpu/i915/radeon on
+amd64) and by some in-tree Wi-Fi/Ethernet drivers.
+
+| Driver candidate | Linux APIs used | Available in LinuxKPI (15.2) | Portability verdict |
+|---|---|---|---|
+| ANS2 NVMe (`nvme/host/apple.c`) | `nvme_ctrl_ops`, blk-mq, dma-mapping, RTKit, SART, platform/OF | No (NVMe core/blk-mq not in LinuxKPI; RTKit/SART are not LinuxKPI either) | Not via LinuxKPI → native FreeBSD driver |
+| PCIe host (`pcie-apple.c`) | platform/OF, clk, reset, gpio, phy, irqdomain, MSI domain, PCI host | Partially (OF, clk, gpio, reset, irqdomain exist); MSI domain/PCI host core are Linux-internal | Not via LinuxKPI → native |
+| DWC3 Apple glue + ATC PHY | DWC3 core, generic PHY, Type-C class, reset, clk, pmdomain | FreeBSD has native dwc3 + phy framework; no Type-C framework | Native port |
+| Thunderbolt (`apple.c` + TB core) | Full Linux Thunderbolt/USB4/PCIe tunneling subsystem, RTKit | No | Not feasible now |
+| SPI + SPI-HID | spidev/spi core, HID core, HID-over-SPI | No | Native port on spibus/hidbus |
+| DCP | DRM/KMS, RTKit, backlight, iomfb | DRM not in base; ports DRM amd64-only | Not via LinuxKPI for TTY; simplefb handoff |
+| SMC/SPMI/PMGR | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk | Mostly absent; drivers are small | Native port (dual-licensed options) |
+| AGX GPU | DRM/GEM/scheduler/fence/ioctl + **Rust** kernel + firmware | DRM not on arm64; no kernel Rust in FreeBSD | See GPU_ROADMAP (long-term) |
+| Wi-Fi (brcmfmac) | cfg80211/mac80211 + firmware | `linuxkpi_wlan` exists in base (used for iwlwifi/mt76?) | Deferred; needs PCIe |
+
+Conclusion: for SiliconBSD Base, **LinuxKPI is not the primary vehicle**.
+Most Apple drivers are platform devices built around OF, clock/reset/power
+domains, GPIO and AIC — concepts FreeBSD already has native drivers for, and
+the existing FreeBSD Apple code (AIC, UART, GPIO, watchdog) is native. LinuxKPI
+remains relevant later for Wi-Fi/GPU.
+
+---
+
+## 4. Hardware/software verification matrix
+
+| Claim | Evidence required | Current evidence |
+|---|---|---|
+| FreeBSD builds for arm64 | build logs from VM build | see `docs/BUILDING.md` and `tests/logs/` |
+| FreeBSD boots in VM | serial log | `tests/logs/vm-boot-15.2-smoke.log` |
+| FreeBSD boots on M1 | serial log from physical machine (user-approved) | **none** |
+| AIC works on M1 | dmesg + SMP up on hardware | **none** (source only) |
+| ANS storage works | read/write test on hardware (user-approved) | **none** |
+| Display TTY works | photo/serial log from hardware | **none** |
+| Keyboard works | typing test on hardware | **none** |
+| Thunderbolt works | TB device enumeration on hardware | **none** |
