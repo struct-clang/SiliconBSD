@@ -1,10 +1,11 @@
 # SiliconBSD
 
+<img src="icon.png" width="20" height="20" />
+
 **A native FreeBSD-based operating system for Apple Silicon Macs.**
 
 Target hardware for the first port: **MacBook Air (M1, 2020)** — Apple M1
-(`T8103`), board `j274`. Official project logo: `../Branding/icon.png`
-(not modified).
+(`T8103`), board `j274`. 
 
 SiliconBSD is an independent FreeBSD distribution: unmodified upstream
 FreeBSD kernel and userland with native Apple Silicon hardware support. It
