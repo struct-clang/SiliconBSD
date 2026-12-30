@@ -64,21 +64,19 @@ started. Details in `docs/ROADMAP.md`.
 
 ```
 SiliconBSD/
-├── Branding/icon.png          official logo (untouched)
-├── Project/                   all project content
-│   ├── README.md              this file
-│   ├── Makefile               host-side orchestration
-│   ├── docs/                  research, audit, architecture, roadmap, build/test/install docs
-│   ├── platform/              SoC/board definitions, device-tree, firmware manifests
-│   ├── boot/                  m1n1 / U-Boot / FreeBSD loader glue (Milestone 2)
-│   ├── kernel/                SiliconBSD kernel configs + compatibility glue
-│   ├── drivers/               native drivers: storage, thunderbolt, usb, display, input, gpu, power
-│   ├── freebsd/               patches + version-specific adapters
-│   ├── installer/             install profiles (Milestone 6)
-│   ├── scripts/               host automation (VM serial driver, build orchestrator, fetch scripts)
-│   ├── tests/                 logs/ (tracked, small text) and results/
-│   ├── build/                 git-ignored build inputs/outputs (VM disks, source, obj)
-│   └── third_party/           git-ignored upstream research checkouts
+├── README.md              this file
+├── Makefile               host-side orchestration
+├── docs/                  research, audit, architecture, roadmap, build/test/install docs
+├── platform/              SoC/board definitions, device-tree, firmware manifests
+├── boot/                  m1n1 / U-Boot / FreeBSD loader glue (Milestone 2)
+├── kernel/                SiliconBSD kernel configs + compatibility glue
+├── drivers/               native drivers: storage, thunderbolt, usb, display, input, gpu, power
+├── freebsd/               patches + version-specific adapters
+├── installer/             install profiles (Milestone 6)
+├── scripts/               host automation (VM serial driver, build orchestrator, fetch scripts)
+├── tests/                 logs/ (tracked, small text) and results/
+├── build/                 git-ignored build inputs/outputs (VM disks, source, obj)
+└── third_party/           git-ignored upstream research checkouts
 ```
 
 ## Quick start (Milestone 1 baseline)
