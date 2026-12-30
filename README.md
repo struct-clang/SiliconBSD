@@ -1,6 +1,9 @@
 # SiliconBSD
 
-<img src="icon.png" width="20" height="20" />
+<div align="center">
+  <img src="icon.png" width="256" height="256" alt="Project icon" />
+  <p>Project logo</p>
+</div>
 
 **A native FreeBSD-based operating system for Apple Silicon Macs.**
 
