@@ -492,24 +492,42 @@ Current modules:
   `apple_mbox_get()`, initializes RTKit endpoint `0x20` with a
   `shmem_setup` callback mapping the 0x1000-byte SMC buffer inside `sram`,
   sends `SMC_MSG_INITIALIZE`, and implements key read/write/RW, key
-  enumeration, key info, key-exists, notification logging and sysctls
-  (`dev.apple_smc.<unit>.*`).  Core only: child cells (`gpio`, `reboot`,
-  `hwmon`, `rtc`), atomic mode and consumer notification API are not
-  implemented.  The DTB places SMC before its mailbox sibling and FreeBSD
-  has no deferred probe, so load `apple_mailbox` before `apple_smc`; the
-  test harness does.  `make check-smc` is a separate host-side DTB audit
-  (T27, no driver execution).
+  enumeration, key info, key-exists, notification logging, sysctls
+  (`dev.apple_smc.<unit>.*`) and an `ofw_bus` child-device framework
+  (`apple_smc_get_handle()`, per-child devinfo, generic OFW getters,
+  `bus_child_pnpinfo`/`bus_get_device_path`, children deleted first on
+  detach).  Only the hwmon child cell is implemented; `gpio`, `reboot`,
+  `rtc`, atomic mode and the consumer notification API are not implemented.
+  The DTB places SMC before its mailbox sibling and FreeBSD has no deferred
+  probe, so load `apple_mailbox` before `apple_smc`; the test harness does.
+  `make check-smc` is a separate host-side DTB audit (T27/T29, no driver
+  execution).
+* `apple_smc_hwmon` (`drivers/soc/apple_smc_hwmon/`): read-only SMC hwmon
+  sensor child cell for `apple,smc-hwmon`; ported from Asahi
+  `drivers/hwmon/macsmc-hwmon.c` under the MIT option.  Attaches below
+  `apple_smc` (`MODULE_DEPEND(apple_smc_hwmon, apple_smc, 1, 1, 1)`), reads
+  the DT sensor list at attach, skips sensors whose SMC keys are absent,
+  and exposes `dev.apple_smc_hwmon.<unit>.<sanitized-node-name>` sysctls:
+  optional `label` plus read-only `value` in Linux hwmon units (temp m°C,
+  voltage mV, current mA, power uW) or fan `input`/`minimum`/`maximum`/
+  `target` (RPM).  Only `flt ` and `ioft` keys are supported (upstream
+  conversions).  Upstream's unsafe `fan_control` write path is not ported;
+  no hwmon midlayer (no `sensors(1)` database) and no fan-control attributes.
 * `apple_sart`, `apple_mailbox`, `apple_dart` and `apple_smc` call
   `apple_pmgr_power_on_consumer(dev)` during attach and declare
   `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; `apple_rtkit` is a library and
-  relies on its consumers (the SMC core is the first) to power domains.
-  All six modules have only been compile/load-tested in QEMU `virt`, which
+  relies on its consumers (the SMC core is the first) to power domains;
+  `apple_smc_hwmon` depends on `apple_smc`.
+  All seven modules have only been compile/load-tested in QEMU `virt`, which
   has no matching FDT nodes: the attach-time PMGR power-on calls,
   probe/attach/MMIO/IRQ/FIFO behavior, RTKit protocol/shmem paths, PMGR
   syscon/power/reset transitions, DART reset/fault/bypass paths, SMC
-  probe/RTKit/SRAM/key/sysctl paths and all hardware behavior remain
-  untested.  Latest transcript:
-  `tests/logs/drivers-vm-build-smc-2026-12-31.log` (T28; DART log
+  probe/RTKit/SRAM/key/sysctl paths, SMC child-device creation/attachment,
+  hwmon sensor registration/sysctl reads/conversions and all hardware
+  behavior remain untested.  Latest transcript:
+  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log` (T31; initial
+  T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`; T28 SMC log
+  `drivers-vm-build-smc-2026-12-31.log`; DART log
   `drivers-vm-build-dart-2026-12-31.log`, T25; earlier wiring log
   `drivers-vm-build-pmgr-wiring-2026-12-31.log`, T24; original PMGR log
   `drivers-vm-build-pmgr-2026-12-31.log`, T23).
@@ -519,7 +537,8 @@ only registers the drivers because no matching FDT nodes exist; on Apple
 hardware they would match real nodes and run all the unvalidated attach/MMIO
 paths (and `apple_dart` would reset unlocked DARTs and block their DMA until
 bypass/translation is programmed; `apple_smc` would initialize the SMC and
-enable notifications).  Do not install or load these modules on Apple
+enable notifications, and `apple_smc_hwmon` would register sensor sysctls
+that read SMC keys).  Do not install or load these modules on Apple
 hardware without an approved test plan (`docs/RECOVERY.md`,
 `docs/TESTING.md` §6).
 

@@ -14,9 +14,13 @@ matches the assumptions baked into drivers/soc/apple_smc:
   * any power-domains phandle resolves to a PMGR pwrstate node with
     #power-domain-cells = <0>, and no clocks/resets are present (the driver
     does not handle them yet);
-  * child subdrivers (SMG GPIO, reboot, hwmon, RTC) are listed but are not
-    implemented by apple_smc; and the SMC node's position relative to its
-    mailbox sibling is reported because the driver has no deferred probe.
+  * child cells (GPIO, reboot, hwmon, RTC) are listed: apple_smc instantiates
+    them as child devices, but only apple,smc-hwmon has a child driver
+    (apple_smc_hwmon).  Its sensor children are validated for a supported
+    name prefix and a four-character apple,key-id string, and per-prefix
+    counts are reported; GPIO/reboot/RTC are reported as unimplemented;
+  * the SMC node's position relative to its mailbox sibling is reported
+    because the driver has no deferred probe.
 
 It does NOT touch hardware, execute a driver, or prove register/protocol
 semantics.
@@ -289,14 +293,57 @@ def main():
                         "mailbox first)")
 
     child_compat = []
+    hwmon_nodes = []
+    unimplemented_cells = []
+    sensor_prefixes = {
+        "current-": "current",
+        "fan-": "fan",
+        "power-": "power",
+        "temperature-": "temp",
+        "voltage-": "voltage",
+    }
     for c in smc["children"]:
         comp = strings(c["props"].get("compatible"))
         child_compat.append((c["name"], comp))
         print(f"  child {c['path']}: compatible={comp}")
-    if child_compat:
+        if "apple,smc-hwmon" in comp:
+            hwmon_nodes.append(c)
+        else:
+            unimplemented_cells.append(c["name"])
+    hwmon_sensor_total = 0
+    for h in hwmon_nodes:
+        counts = {}
+        for sensor in h["children"]:
+            kind = None
+            for prefix, name in sensor_prefixes.items():
+                if sensor["name"].startswith(prefix):
+                    kind = name
+                    break
+            if kind is None:
+                continue
+            key_prop = strings(sensor["props"].get("apple,key-id"))
+            if len(key_prop) != 1 or len(key_prop[0]) != 4:
+                failures.append(
+                    f"hwmon sensor {sensor['path']} has invalid/missing "
+                    f"apple,key-id={key_prop}")
+                continue
+            counts[kind] = counts.get(kind, 0) + 1
+            hwmon_sensor_total += 1
+        summary = " ".join(f"{k}={counts[k]}" for k in sorted(counts))
+        print(f"  hwmon {h['path']}: sensors={sum(counts.values())} "
+              f"{summary}")
+        if sum(counts.values()) == 0:
+            failures.append(
+                f"hwmon node {h['path']} has no supported sensor children "
+                "(apple_smc_hwmon would fail to attach)")
+    if hwmon_nodes:
+        print(f"  hwmon_nodes={len(hwmon_nodes)} "
+              f"hwmon_sensors={hwmon_sensor_total}")
+    if unimplemented_cells:
         warnings.append(
-            "SMC child nodes (gpio/reboot/hwmon/rtc) are not implemented; "
-            "apple_smc only provides the core key API and sysctls")
+            "SMC child cells not implemented yet: " +
+            ", ".join(sorted(set(unimplemented_cells))) +
+            " (only apple,smc-hwmon has a child driver)")
 
     for w in warnings:
         print(f"WARN: {w}")

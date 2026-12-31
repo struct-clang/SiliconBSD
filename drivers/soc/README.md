@@ -15,7 +15,8 @@ drivers/soc/
 ├── apple_rtkit/              RTKit coprocessor IPC core (apple_rtkit.ko)
 ├── apple_pmgr/               PMGR power-state/reset controller (apple_pmgr.ko)
 ├── apple_dart/               DART IOMMU foundation (apple_dart.ko)
-└── apple_smc/                SMC core key protocol (apple_smc.ko)
+├── apple_smc/                SMC core key protocol (apple_smc.ko)
+└── apple_smc_hwmon/          SMC read-only hwmon sensor cell (apple_smc_hwmon.ko)
 ```
 
 | Module | Hardware | Source | Status |
@@ -25,7 +26,8 @@ drivers/soc/
 | `apple_rtkit` | RTKit IPC core on top of `apple_mailbox` (ANS2, DCP, ACIO, SEP) | Port of Asahi Linux `drivers/soc/apple/rtkit.c` + `rtkit-internal.h` + `rtkit-crashlog.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
 | `apple_pmgr` | `apple,t8103-pmgr-pwrstate`, `apple,pmgr-pwrstate` power-state/reset registers inside the PMGR syscon/simple-mfd block | Port of Asahi Linux `drivers/pmdomain/apple/pmgr-pwrstate.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
 | `apple_dart` | `apple,t8103-dart`, `apple,t8103-usb4-dart`, `apple,t6000-dart`, `apple,t8110-dart` DART IOMMU (bypass/disable foundation only, no page tables yet) | Independent FreeBSD reimplementation from the hardware register interface documented by Asahi `drivers/iommu/apple-dart.c` (GPL-2.0-only; no code copied) | Compiles; module load/unload in VM; not hardware-tested |
-| `apple_smc` | `apple,t8103-smc`, `apple,smc` SMC core over RTKit/ASC mailbox; SRAM shared memory; key read/write/info/enumeration | Port of Asahi `drivers/mfd/macsmc.c` + `include/linux/mfd/macsmc.h` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; core only (RTC/hwmon/reboot/GPIO cells not implemented); not hardware-tested |
+| `apple_smc` | `apple,t8103-smc`, `apple,smc` SMC core over RTKit/ASC mailbox; SRAM shared memory; key read/write/info/enumeration; `ofw_bus` child cells | Port of Asahi `drivers/mfd/macsmc.c` + `include/linux/mfd/macsmc.h` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; child bus instantiates DT children, only hwmon cell has a driver (RTC/reboot/GPIO cells not implemented); not hardware-tested |
+| `apple_smc_hwmon` | `apple,smc-hwmon` SMC sensor child cell: DT sensors become read-only `dev.apple_smc_hwmon.<unit>.*` sysctl nodes (temp/voltage/current/power/fan) | Port of Asahi `drivers/hwmon/macsmc-hwmon.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; no fan control writes (upstream `fan_control` not ported); no SMC node in VM so attach/sensor sysctls unexecuted; not hardware-tested |
 
 ## `apple_sart`
 
@@ -203,15 +205,19 @@ FreeBSD port adaptations and caveats:
   power-on calls have **not executed** because those DT nodes are absent in
   QEMU `virt`, and domains are not powered off on detach (no refcounting).
   Load order for module testing is `apple_pmgr`, `apple_sart`,
-  `apple_mailbox`, `apple_rtkit`, `apple_dart`, `apple_smc`;
-  `MODULE_DEPEND` pulls in `apple_pmgr` for SART/mailbox/DART/SMC (and
-  `apple_mailbox`/`apple_rtkit` for SMC) even if loaded individually; unload
-  in reverse.
-* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T24/T25/T28,
-  logs `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`,
-  `tests/logs/drivers-vm-build-dart-2026-12-31.log` and
-  `tests/logs/drivers-vm-build-smc-2026-12-31.log`; T23 original PMGR log
-  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt` has no
+  `apple_mailbox`, `apple_rtkit`, `apple_dart`, `apple_smc`,
+  `apple_smc_hwmon`; `MODULE_DEPEND` pulls in `apple_pmgr` for
+  SART/mailbox/DART/SMC (and `apple_mailbox`/`apple_rtkit` for SMC,
+  `apple_smc` for hwmon) even if loaded individually; unload in reverse.
+* Only compile + `kldload`/`kldunload` are tested in QEMU `virt`
+  (T24/T25/T28/T30/T31, logs
+  `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`,
+  `tests/logs/drivers-vm-build-dart-2026-12-31.log`,
+  `tests/logs/drivers-vm-build-smc-2026-12-31.log`,
+  `tests/logs/drivers-vm-build-smc-hwmon-2026-12-31.log` and final
+  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`; T23 original
+  PMGR log `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt`
+  has no
   Apple PMGR `simple-mfd` node, so probe/attach, syscon access, power-state
   transitions, parent recursion and the `hwreset` provider have never
   executed; not hardware-tested.  `make check-dart`
@@ -298,18 +304,30 @@ key read/write/combined RW, key-by-index enumeration, key info
 (`{size, type, flags}`) and key-exists, exported through `apple_smc.h`
 (`apple_smc_read`, `apple_smc_write`, `apple_smc_rw`,
 `apple_smc_get_key_by_index`, `apple_smc_get_key_info`,
-`apple_smc_key_exists`, `SMC_KEY`, `struct apple_smc_key_info`).
+`apple_smc_key_exists`, `apple_smc_get_handle`, `SMC_KEY`,
+`struct apple_smc_key_info`).
 
 The module also provides per-device sysctls
 (`dev.apple_smc.<unit>.{boot_stage,key_count,sram_base,sram_size}` read-only;
 `key` writable FourCC, default `NTAP`; `key_info` and `value` read-only,
 with `value` shown as hex bytes).
 
+The driver now implements an `ofw_bus` child-device framework: at attach it
+instantiates every DT child of the SMC node as a child device (with a
+per-child `struct ofw_bus_devinfo` allocated in the SMC driver and freed via
+`bus_child_deleted`), provides the generic `ofw_bus` getters plus
+`bus_child_pnpinfo` and `bus_get_device_path`, and calls
+`bus_attach_children()`.  Each DT child cell is matched by a separate child
+module.  Currently only `apple,smc-hwmon` has a driver (`apple_smc_hwmon`,
+below); the `gpio`, `reboot` and `rtc` child devices are created but remain
+unattached.  `apple_smc_detach()` deletes children before shutting down the
+SMC transport.
+
 FreeBSD port differences and caveats:
 
-* Core only, no child sub-drivers: the DT children `apple,smc-gpio`,
-  `apple,smc-reboot`, `apple,smc-hwmon` and `apple,smc-rtc` are **not
-  implemented**.  There is no consumer notification API yet
+* Only the hwmon child cell is implemented (`apple_smc_hwmon`); the DT
+  children `apple,smc-gpio`, `apple,smc-reboot` and `apple,smc-rtc` are
+  **not implemented**.  There is no consumer notification API yet
   (notifications are rate-limited and logged), and atomic mode
   (`enter_atomic`/`write_atomic`, needed for clean shutdown/reboot) is not
   implemented.
@@ -318,8 +336,8 @@ FreeBSD port differences and caveats:
   outstanding sequence id so a late reply after a 500 ms timeout is
   discarded rather than completing the next command; `boot_stage` uses
   `machine/atomic.h`.  Crash handling completes the pending init/command
-  waits.  Detach disables notifications, clears the RTKit pointer under the
-  command lock, quiesces RTKit and frees resources.
+  waits.  Detach deletes children, disables notifications, clears the RTKit
+  pointer under the command lock, quiesces RTKit and frees resources.
 * No deferred probe: the target DTB places `/soc/smc@23e400000` before its
   mailbox sibling `/soc/mbox@23e408000`, so a built-in attach in DT order
   would fail to find the mailbox xref.  As loadable modules, load
@@ -329,17 +347,76 @@ FreeBSD port differences and caveats:
   clocks or resets; its attach calls `apple_pmgr_power_on_consumer()` as a
   no-op.  The mailbox node has its own PMGR domain, powered on by
   `apple_mailbox` attach (unexecuted in VM).
-* **DTB static audit (T27)**: `make check-smc` (`scripts/audit_smc_dtb.py`,
-  log `tests/logs/smc-dtb-audit-2026-12-31.log`) finds one
+* **DTB static audit (T27/T29)**: `make check-smc` (`scripts/audit_smc_dtb.py`,
+  logs `tests/logs/smc-dtb-audit-2026-12-31.log` and
+  `tests/logs/smc-hwmon-dtb-audit-2026-12-31.log`) finds one
   `/soc/smc@23e400000` node (`apple,t8103-smc`, `apple,smc`) with `smc`
   0x23e400000+0x4000 and `sram` 0x23fe00000+0x100000 windows, mailbox
   phandle 0x89 -> `/soc/mbox@23e408000` (`apple,t8103-asc-mailbox`,
-  `apple,asc-mailbox-v4`, 0x23e408000+0x4000, four IRQ names), four
-  unimplemented child nodes, and the DT-order warning above.  Static check
-  only.
+  `apple,asc-mailbox-v4`, 0x23e408000+0x4000, four IRQ names), the
+  `gpio`/`reboot`/`hwmon`/`rtc` children (only `apple,smc-hwmon` has a
+  driver), 11 hwmon sensors on `t8103-j313` (`current=1`, `power=4`,
+  `temp=4`, `voltage=2`; no fan nodes on j313), and the DT-order warning
+  above.  Static check only.
 * **No hardware path has executed**: QEMU `virt` has no SMC, mailbox, PMGR
-  or RTKit node, so probe/attach, MMIO, RTKit setup, SRAM mapping, the SMC
-  command/notification protocol, key reads/writes and sysctls have never
-  run.  Only compile + `kldload`/`kldunload` in QEMU `virt` (T28, log
-  `tests/logs/drivers-vm-build-smc-2026-12-31.log`) and the static DTB audit
-  (T27) have run.
+  or RTKit node, so probe/attach, MMIO, RTKit setup, SRAM mapping, child
+  device creation/attachment, the SMC command/notification protocol, key
+  reads/writes and sysctls have never run.  Only compile +
+  `kldload`/`kldunload` in QEMU `virt` (T28, log
+  `tests/logs/drivers-vm-build-smc-2026-12-31.log`; final T31 log
+  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`) and the
+  static DTB audits (T27/T29) have run.
+
+## `apple_smc_hwmon`
+
+`apple_smc_hwmon` is the native FreeBSD port of Asahi Linux
+`drivers/hwmon/macsmc-hwmon.c` under the MIT option, implemented as an
+SMC child cell.  It probes child devices compatible with `apple,smc-hwmon`
+below an `apple_smc` parent (`DRIVER_MODULE(apple_smc_hwmon, apple_smc,
+...)`, `MODULE_DEPEND(apple_smc_hwmon, apple_smc, 1, 1, 1)`) and gets the
+parent's handle with `apple_smc_get_handle()`.
+
+FreeBSD has no hwmon midlayer, so each supported DT sensor child becomes a
+sysctl node `dev.apple_smc_hwmon.<unit>.<sanitized-node-name>` (characters
+outside `[A-Za-z0-9_]` become `_`):
+
+* `current-*`, `power-*`, `temperature-*` and `voltage-*` sensors expose an
+  optional `label` (if the DT property is present and non-empty) and a
+  read-only `value` in Linux hwmon units: mA, uW, milli-degrees C and mV
+  respectively.
+* `fan-*` sensors expose `input` (RPM), optional read-only `minimum`,
+  `maximum` and `target` (from `apple,fan-minimum`, `apple,fan-maximum`,
+  `apple,fan-target`), and `label`.  `apple,fan-mode` is validated for key
+  existence like upstream but is not exposed, and **no fan control writes
+  are implemented** — upstream's unsafe `fan_control` module parameter is
+  intentionally not ported; every attribute is read-only.
+* Sensor keys come from the DT `apple,key-id` property, which must be a
+  NUL-terminated 4-character FourCC string (5 bytes including NUL).  Sensor
+  metadata is queried from the parent SMC with
+  `apple_smc_get_key_info()` during attach; sensors whose keys are absent
+  are skipped, and if no supported sensors remain the driver returns
+  `ENODEV` from attach.
+* Values are read with `apple_smc_read()` and converted exactly as upstream:
+  `flt ` (4-byte IEEE-754 float) or `ioft` (8-byte 48.16 unsigned fixed
+  point) only; other key types return `EOPNOTSUPP`.  The key metadata size
+  must be 4 bytes (`flt `) or 8 bytes (`ioft`).  Scaling is 1000 for
+  temperature/voltage/current, 1,000,000 for power and 1 for fan; signed
+  64-bit saturation matches upstream's `long` clamping on 64-bit.  Values
+  are returned through `CTLTYPE_S64` / format `Q` (handled in native
+  endianness by the kernel).
+
+Limitations / caveats:
+
+* There is no fan control, no hwmon midlayer integration (no Linux-style
+  `hwmon` class or `sensors(1)` database), and no event/notification
+  delivery for sensor updates.
+* **Only static audit and compile/load have run**: `make check-smc` (T29,
+  log `tests/logs/smc-hwmon-dtb-audit-2026-12-31.log`) statically validates
+  the 11 hwmon sensor children in `t8103-j313.dtb`; the module builds with
+  `-Werror` and `kldload`/`kldunload`s after `apple_smc` in QEMU `virt`
+  (T31, final log `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`;
+  initial T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`).  QEMU `virt`
+  has no SMC node, so the hwmon child device never appears: probe/attach,
+  sensor registration, sysctl creation/reads, key lookups and FLT/IOFT
+  conversion paths are all unexecuted, and nothing has been tested on
+  hardware.

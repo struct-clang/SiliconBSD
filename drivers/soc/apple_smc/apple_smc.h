@@ -14,6 +14,7 @@
 #ifndef _APPLE_SMC_H_
 #define _APPLE_SMC_H_
 
+#include <sys/bus.h>
 #include <sys/types.h>
 
 struct apple_smc;
@@ -60,5 +61,8 @@ int apple_smc_get_key_by_index(struct apple_smc *smc, uint32_t index,
 int apple_smc_get_key_info(struct apple_smc *smc, uint32_t key,
     struct apple_smc_key_info *info);
 bool apple_smc_key_exists(struct apple_smc *smc, uint32_t key);
+
+/* Return the SMC handle for an SMC device (used by child cell drivers). */
+struct apple_smc *apple_smc_get_handle(device_t dev);
 
 #endif /* _APPLE_SMC_H_ */

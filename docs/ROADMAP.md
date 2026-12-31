@@ -141,24 +141,49 @@ docs + infrastructure.
 - [ ] Native Apple PCIe host driver (`apple,pcie`) exposing ECAM + MSI.
 - [ ] Native ANS2 storage driver (`apple,t8103-nvme-ans2`) read path in isolated VM test, then hardware read-only.
 - [ ] Native DWC3 glue (`apple,t8103-dwc3`) + ATC PHY for USB3 on Type-C ports; external USB keyboard/storage.
-- [~] Native SMC driver (`apple,smc`): core key protocol done; cells remain.
+- [~] Native SMC driver (`apple,smc`): core key protocol and read-only hwmon
+  cell done; other cells remain.
   * [x] SMC core `drivers/soc/apple_smc/` (MIT option of Asahi
     `macsmc.c`/`macsmc.h`): RTKit endpoint `0x20` init over the mailbox,
     `sram` shared-memory callback, key read/write/RW, key-by-index
     enumeration, key info, key-exists, notifications logging, sequence-id
-    reply correlation, crash handling and sysctls. Builds and
+    reply correlation, crash handling, sysctls and an `ofw_bus` child-device
+    framework (per-child devinfo, generic OFW getters,
+    `bus_child_pnpinfo`/`bus_get_device_path`, exported
+    `apple_smc_get_handle()`, children deleted first on detach). Builds and
     `kldload`/`kldunload`s after `apple_mailbox` in QEMU `virt` (T28,
-    `tests/logs/drivers-vm-build-smc-2026-12-31.log`). **Compile + module
-    load/unload only**: no SMC/RTKit/mailbox/PMGR node exists in VM, so
-    probe/attach, MMIO, RTKit setup, SRAM mapping, protocol commands and
-    sysctls are unexecuted; not hardware-tested. Host-side static DTB audit
-    `make check-smc` (T27, `tests/logs/smc-dtb-audit-2026-12-31.log`)
-    finds one `/soc/smc@23e400000` node with `smc`/`sram` windows and
-    mailbox phandle 0x89 -> `/soc/mbox@23e408000`, and warns that the SMC
-    node precedes its mailbox sibling in DT order (no deferred probe; load
+    `tests/logs/drivers-vm-build-smc-2026-12-31.log`; final T31 log
+    `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`).
+    **Compile + module load/unload only**: no SMC/RTKit/mailbox/PMGR node
+    exists in VM, so probe/attach, MMIO, RTKit setup, SRAM mapping, child
+    device creation/attachment, protocol commands and sysctls are
+    unexecuted; not hardware-tested. Host-side static DTB audit
+    `make check-smc` (T27, `tests/logs/smc-dtb-audit-2026-12-31.log`) finds
+    one `/soc/smc@23e400000` node with `smc`/`sram` windows and mailbox
+    phandle 0x89 -> `/soc/mbox@23e408000`, and warns that the SMC node
+    precedes its mailbox sibling in DT order (no deferred probe; load
     `apple_mailbox` first).
-  * [ ] SMC child cells: `apple,smc-gpio`, `apple,smc-reboot`
-    (poweroff/reboot), `apple,smc-hwmon`, `apple,smc-rtc`.
+  * [x] SMC hwmon sensor cell `drivers/soc/apple_smc_hwmon/` (MIT option of
+    Asahi `drivers/hwmon/macsmc-hwmon.c`): child device matched by
+    `apple,smc-hwmon` under `apple_smc` (`MODULE_DEPEND` on `apple_smc`);
+    DT `current-*`/`power-*`/`temperature-*`/`voltage-*`/`fan-*` sensors
+    become read-only `dev.apple_smc_hwmon.<unit>.<name>` sysctl nodes with
+    optional `label` and Linux hwmon units (`flt `/`ioft` conversions,
+    absent keys skipped); fan `input`/`minimum`/`maximum`/`target` exposed
+    read-only, upstream `fan_control` writes intentionally not ported.
+    Static `make check-smc` audit (T29,
+    `tests/logs/smc-hwmon-dtb-audit-2026-12-31.log`) validates 11 sensors
+    on `t8103-j313` (`current=1`, `power=4`, `temp=4`, `voltage=2`; no fan
+    nodes). Builds and `kldload`/`kldunload`s after `apple_smc` in QEMU
+    `virt` (T30 initial log
+    `tests/logs/drivers-vm-build-smc-hwmon-2026-12-31.log`; final T31 log
+    `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`).
+    **Compile + module load/unload only**: no SMC node in VM, so child
+    attach, sensor registration, sysctl reads, key lookups and
+    FLT/IOFT conversions are unexecuted; not hardware-tested.
+  * [ ] Remaining SMC child cells: `apple,smc-gpio`, `apple,smc-reboot`
+    (poweroff/reboot), `apple,smc-rtc`; fan-control writes and a real hwmon
+    consumer interface are not implemented.
   * [ ] SMC atomic mode (`enter_atomic`/`write_atomic`) required for safe
     poweroff/reboot; consumer notification API.
   * [ ] Deferred-probe/attach-order handling for built-in SMC-before-mailbox

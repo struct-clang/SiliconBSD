@@ -1,6 +1,6 @@
 # SiliconBSD — Upstream Revisions and Licensing
 
-Last reviewed: 2026-12-28. All revisions below were fetched and inspected
+Last reviewed: 2026-12-31. All revisions below were fetched and inspected
 directly (git checkouts in `Project/third_party/` are git-ignored;
 `scripts/fetch-upstream.sh` re-creates them at the same commits).
 
@@ -46,6 +46,7 @@ Branch heads observed on GitHub on 2026-12-28 (not pinned; for status only):
 | `drivers/iommu/apple-dart.c` | `GPL-2.0-only` |
 | `drivers/irqchip/irq-apple-aic.c` | `GPL-2.0-or-later` |
 | `drivers/mfd/macsmc.c` | `GPL-2.0-only OR MIT` |
+| `drivers/hwmon/macsmc-hwmon.c` | `GPL-2.0-only OR MIT` |
 | `drivers/spmi/spmi-apple-controller.c` | `GPL-2.0` |
 | `drivers/pinctrl/pinctrl-apple-gpio.c` | `GPL-2.0-only` |
 | `drivers/watchdog/apple_wdt.c` | `GPL-2.0-only OR MIT` |
@@ -68,6 +69,11 @@ ported. `drivers/iommu/apple-dart.c` is `GPL-2.0-only`; SiliconBSD's
 `drivers/soc/apple_dart/` is an independent BSD-2-Clause reimplementation
 written from the register interface (no code copied; the Asahi file is only
 a hardware/behaviour reference), and is currently bypass/disable-only.
+`drivers/mfd/macsmc.c`, `include/linux/mfd/macsmc.h` and
+`drivers/hwmon/macsmc-hwmon.c` are dual `GPL-2.0-only OR MIT`; SiliconBSD
+reuses them under MIT with the upstream notices retained in
+`drivers/soc/apple_smc/apple_smc.c` and
+`drivers/soc/apple_smc_hwmon/apple_smc_hwmon.c`.
 
 ## 3. Host tooling versions (measured 2026-12-28, boot-asset tools added 2026-12-30)
 

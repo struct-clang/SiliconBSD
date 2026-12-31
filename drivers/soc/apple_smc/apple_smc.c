@@ -35,11 +35,14 @@
  * The Apple SMC on Apple Silicon is reached through an RTKit endpoint (0x20)
  * and a shared-memory window inside the SMC SRAM region.  This module
  * implements the core SMC protocol (key read/write/RW, key enumeration and
- * key info) and exports it to future consumer drivers (RTC, hwmon, reboot).
+ * key info), exposes an ofw_bus child-device framework for the DT child cells
+ * (gpio/reboot/hwmon/rtc; only the hwmon cell has a separate driver now) and
+ * exports a C API for child and other consumer drivers.
  *
  * FreeBSD port differences from the Linux driver:
- *  - no Linux platform/MFD bus; this is a single driver with no child
- *    sub-drivers yet, and an exported C API for future consumers;
+ *  - no Linux platform/MFD bus; DT children are instantiated as FreeBSD
+ *    ofw_bus child devices and matched by separate cell modules, and the
+ *    core also exports a C API for consumers;
  *  - RTKit receive callbacks are delivered in process context on the RTKit
  *    RX taskqueue (recv_message_early is not used), so completion wakeups
  *    use mutex/condvar instead of interrupt-context completion logic;
@@ -67,6 +70,7 @@
 #include <sys/endian.h>
 #include <sys/kernel.h>
 #include <sys/lock.h>
+#include <sys/malloc.h>
 #include <sys/module.h>
 #include <sys/mutex.h>
 #include <sys/rman.h>
@@ -158,6 +162,49 @@ struct apple_smc {
 static int apple_smc_probe(device_t dev);
 static int apple_smc_attach(device_t dev);
 static int apple_smc_detach(device_t dev);
+
+static const struct ofw_bus_devinfo *
+apple_smc_get_devinfo(device_t bus __unused, device_t child)
+{
+	return (device_get_ivars(child));
+}
+
+static void
+apple_smc_child_deleted(device_t dev __unused, device_t child)
+{
+	struct ofw_bus_devinfo *obd;
+
+	obd = device_get_ivars(child);
+	if (obd != NULL) {
+		ofw_bus_gen_destroy_devinfo(obd);
+		free(obd, M_DEVBUF);
+	}
+}
+
+static void
+apple_smc_add_children(device_t dev)
+{
+	phandle_t node, child;
+	struct ofw_bus_devinfo *obd;
+	device_t cdev;
+
+	node = ofw_bus_get_node(dev);
+	for (child = OF_child(node); child > 0; child = OF_peer(child)) {
+		obd = malloc(sizeof(*obd), M_DEVBUF, M_WAITOK | M_ZERO);
+		if (ofw_bus_gen_setup_devinfo(obd, child) != 0) {
+			free(obd, M_DEVBUF);
+			continue;
+		}
+		cdev = device_add_child(dev, NULL, DEVICE_UNIT_ANY);
+		if (cdev == NULL) {
+			device_printf(dev, "failed to add SMC child device\n");
+			ofw_bus_gen_destroy_devinfo(obd);
+			free(obd, M_DEVBUF);
+			continue;
+		}
+		device_set_ivars(cdev, obd);
+	}
+}
 
 static const struct ofw_compat_data compat_data[] = {
 	{ "apple,t8103-smc", 1 },
@@ -621,6 +668,14 @@ apple_smc_key_exists(struct apple_smc *smc, uint32_t key)
 	return (apple_smc_get_key_info(smc, key, NULL) == 0);
 }
 
+struct apple_smc *
+apple_smc_get_handle(device_t dev)
+{
+	if (dev == NULL)
+		return (NULL);
+	return (device_get_softc(dev));
+}
+
 static bool
 apple_smc_parse_key(const char *buf, uint32_t *key)
 {
@@ -858,6 +913,9 @@ apple_smc_attach(device_t dev)
 	    CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_MPSAFE, sc, 0,
 	    apple_smc_sysctl_value, "A", "SMC key value as hex bytes");
 
+	apple_smc_add_children(dev);
+	bus_attach_children(dev);
+
 	device_printf(dev,
 	    "SMC ready: %u keys, SRAM 0x%jx+0x%jx\n", sc->key_count,
 	    (uintmax_t)sc->sram_base, (uintmax_t)sc->sram_size);
@@ -892,6 +950,16 @@ apple_smc_detach(device_t dev)
 
 	sc = device_get_softc(dev);
 
+	/*
+	 * Delete SMC child cells first so no child can issue new SMC commands
+	 * while the transport is being shut down.
+	 */
+	error = device_delete_children(dev);
+	if (error != 0) {
+		device_printf(dev, "failed to delete child devices: %d\n",
+		    error);
+		return (error);
+	}
 	if (sc->notifications_enabled) {
 		error = apple_smc_write_flag(sc, SMC_KEY(NTAP), false);
 		if (error != 0)
@@ -924,9 +992,24 @@ apple_smc_detach(device_t dev)
 }
 
 static device_method_t apple_smc_methods[] = {
+	/* Device interface */
 	DEVMETHOD(device_probe, apple_smc_probe),
 	DEVMETHOD(device_attach, apple_smc_attach),
 	DEVMETHOD(device_detach, apple_smc_detach),
+
+	/* Bus interface */
+	DEVMETHOD(bus_child_deleted, apple_smc_child_deleted),
+	DEVMETHOD(bus_child_pnpinfo, ofw_bus_gen_child_pnpinfo),
+	DEVMETHOD(bus_get_device_path, ofw_bus_gen_get_device_path),
+
+	/* ofw_bus interface */
+	DEVMETHOD(ofw_bus_get_devinfo, apple_smc_get_devinfo),
+	DEVMETHOD(ofw_bus_get_compat, ofw_bus_gen_get_compat),
+	DEVMETHOD(ofw_bus_get_model, ofw_bus_gen_get_model),
+	DEVMETHOD(ofw_bus_get_name, ofw_bus_gen_get_name),
+	DEVMETHOD(ofw_bus_get_node, ofw_bus_gen_get_node),
+	DEVMETHOD(ofw_bus_get_type, ofw_bus_gen_get_type),
+
 	DEVMETHOD_END
 };
 

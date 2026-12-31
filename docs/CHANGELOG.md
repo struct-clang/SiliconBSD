@@ -3,6 +3,84 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
+## [Unreleased] — 2026-12-31 (Milestone 3: SMC child cells + hwmon sensor cell)
+
+### Added
+
+* `apple_smc` (`drivers/soc/apple_smc/`) now provides an `ofw_bus`
+  child-device framework: at attach every DT child of the SMC node is
+  instantiated as a FreeBSD child device with a per-child
+  `struct ofw_bus_devinfo` (freed via `bus_child_deleted`); the bus
+  implements the generic OFW getters plus `bus_child_pnpinfo` and
+  `bus_get_device_path`, calls `bus_attach_children()`, deletes children
+  first on detach, and exports `apple_smc_get_handle()` in
+  `apple_smc.h` for child-cell drivers.  The DT cells `apple,smc-gpio`,
+  `apple,smc-reboot` and `apple,smc-rtc` are created but remain
+  unattached/unimplemented.
+* `drivers/soc/apple_smc_hwmon/apple_smc_hwmon.c` and `Makefile` — native
+  FreeBSD out-of-tree SMC hwmon sensor child cell for `apple,smc-hwmon`,
+  ported from Asahi Linux `drivers/hwmon/macsmc-hwmon.c` under the
+  upstream `GPL-2.0-only OR MIT` option (MIT notice retained; SiliconBSD
+  code BSD-2-Clause).  Matches `apple,smc-hwmon` children of `apple_smc`
+  (`DRIVER_MODULE(apple_smc_hwmon, apple_smc, ...)`,
+  `MODULE_DEPEND(apple_smc_hwmon, apple_smc, 1, 1, 1)`) and obtains the
+  parent handle via `apple_smc_get_handle()`.  FreeBSD has no hwmon
+  midlayer, so each `current-*`/`power-*`/`temperature-*`/`voltage-*`
+  DT sensor becomes a sysctl node `dev.apple_smc_hwmon.<unit>.<name>`
+  with an optional `label` and read-only `value` in Linux hwmon units
+  (mA/uW/m°C/mV); `fan-*` nodes expose read-only `input` and optional
+  `minimum`/`maximum`/`target` in RPM.  Reads support only `flt ` (4-byte
+  IEEE-754 float) and `ioft` (8-byte 48.16 unsigned fixed point) keys
+  with upstream scaling (1000 for temperature/voltage/current, 1,000,000
+  for power, 1 for fan) and signed 64-bit saturation; other key types
+  return `EOPNOTSUPP`.  Sensor keys come from the DT `apple,key-id`
+  property (validated as a NUL-terminated 4-character FourCC); key info is
+  queried from the parent at attach, absent keys are skipped, and attach
+  returns `ENODEV` if no sensor remains.  Upstream's unsafe `fan_control`
+  write path is intentionally not ported; all attributes are read-only.
+  Added to `drivers/soc/Makefile` and `scripts/build_drivers_vm.py`
+  (load order after `apple_smc`; unloaded in reverse).
+* `scripts/audit_smc_dtb.py` + `make check-smc` — extended to validate the
+  `apple,smc-hwmon` child, supported sensor name prefixes, 4-character
+  `apple,key-id` properties and per-type sensor counts; GPIO/reboot/RTC
+  remain reported as unimplemented cells.
+
+### Verified
+
+* T29: **PASS** (`make check-smc`) — `t8103-j313.dtb` (SHA-256
+  `75c0fc72…525d`) has one `/soc/smc@23e400000` node and one
+  `apple,smc-hwmon` child with 11 supported sensors (`current=1`,
+  `power=4`, `temp=4`, `voltage=2`; no fan nodes on this fanless model),
+  all with valid `apple,key-id`; warnings only for the unimplemented
+  `gpio`/`reboot`/`rtc` cells and the SMC-before-mailbox DT order; log
+  `tests/logs/smc-hwmon-dtb-audit-2026-12-31.log`.  Static DTB check
+  only; no driver, RTKit, SRAM, protocol, sysctl or conversion path
+  executed.
+* T30: **PASS** (initial pre-review build,
+  `scripts/build_drivers_vm.py --log
+  tests/logs/drivers-vm-build-smc-hwmon-2026-12-31.log`) — source archive
+  SHA-256 `fc884fc6…c486`; prior five modules unchanged; `apple_smc.ko`
+  27,456 bytes SHA-256 `d7d69278…8587`; `apple_smc_hwmon.ko` 14,528 bytes
+  SHA-256 `040bcd0d…3e94`; all seven modules loaded id=2..8
+  (`apple_smc` id=7, `apple_smc_hwmon` id=8; `kldstat -v` shows
+  `simplebus/apple_smc` and `apple_smc/apple_smc_hwmon`), unloaded
+  reverse order, clean poweroff.  Superseded by T31.
+* T31: **PASS** (final post-review build,
+  `scripts/build_drivers_vm.py --log
+  tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`) — source
+  archive SHA-256 `9015253c…232b`; prior five modules unchanged
+  (`apple_pmgr.ko` 18,872 bytes `ac0c6d2a…7b5c`, `apple_sart.ko` 14,928
+  bytes `284fcac5…4a82`, `apple_mailbox.ko` 15,816 bytes `ea9b2922…bc51`,
+  `apple_rtkit.ko` 22,400 bytes `462a3423…a3e0`, `apple_dart.ko` 18,632
+  bytes `99f1d44a…e1b7`); `apple_smc.ko` 28,008 bytes SHA-256
+  `088124a8…901f`; `apple_smc_hwmon.ko` 14,320 bytes SHA-256
+  `99dfa911…7548`; all seven modules loaded in order id=2..8, unloaded
+  reverse id=8..2 with RC=0 and clean poweroff.  **Compile + module
+  registration/load/unload only**: QEMU `virt` has no SMC/mailbox/RTKit/
+  PMGR node, so hwmon child attach, sensor registration, sysctl reads,
+  key lookups and FLT/IOFT conversion paths are unexecuted; no Apple
+  hardware touched; not hardware-tested.
+
 ## [Unreleased] — 2026-12-31 (Milestone 3: SMC core driver module)
 
 ### Added

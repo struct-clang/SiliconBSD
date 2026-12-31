@@ -161,7 +161,7 @@ Other Apple-enabling changes present in 15.2 (from `git log` of
 | USB DWC3 | `sys/dev/usb/controller/dwc3/dwc3.c` (`snps,dwc3`) with Rockchip/Allwinner glue only | Needs an `apple,t8103-dwc3` glue driver, reset/PHY/power handling, and ATC PHY support |
 | IOMMU | `sys/arm64/iommu` (SMMUv3), `sys/dev/iommu` | No Apple DART driver. Upstream commit message (D39823) says an initial DART bypass driver was planned but is **not present** in 15.2 (`grep` finds no DART code) |
 | Interrupts | `gic_v3_fdt.c` (GICv3) | Apple M1 uses AIC, not GIC; covered by `apple_aic.c` for AIC v1 |
-| SMC / power | none | No SMC, SPMI drivers in stock FreeBSD 15.2 (PMGR/RTKit/SART/mailbox/DART/SMC core now exist only as out-of-tree, compile/load-tested project modules); no cpufreq/cpuidle |
+| SMC / power | none | No SMC or SPMI drivers in stock FreeBSD 15.2 (PMGR/RTKit/SART/mailbox/DART/SMC core/SMC hwmon cell now exist only as out-of-tree, compile/load-tested project modules); no cpufreq/cpuidle |
 | Display | `vt(4)`, `simplefb` (FDT `simple-framebuffer` under `/chosen`) | Needs a producer of the simple-framebuffer (m1n1/DCP handoff or native DCP driver) |
 | Input | `hidbus`, `hkbd`, `hmt`, `spibus` | No Apple SPI controller driver, no SPI-HID transport (keyboard/trackpad) |
 | GPIO | `sys/dev/gpio` + `apple_pinctrl.c` (no IRQs) | GPIO interrupt support missing (needed for e.g. PCIe PERST? — verify) |
@@ -201,7 +201,7 @@ Line counts are from that revision.
 | Interrupt controller | `drivers/irqchip/irq-apple-aic.c` | 1136 | GPL-2.0-or-later | AIC v1 and AIC v2 (multi-die, t602x); FIQ timers; Apple-specific IPIs |
 | GPIO / pinctrl | `drivers/pinctrl/pinctrl-apple-gpio.c` | 555 | GPL-2.0-only | OpenBSD-derived in FreeBSD already |
 | Watchdog | `drivers/watchdog/apple_wdt.c` | 239 | GPL-2.0-only OR MIT | FreeBSD already has `apple_wdog.c` |
-| SMC | `drivers/mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot/poweroff, gpio | 507+ | GPL-2.0-only OR MIT (mfd) | SMC mailbox protocol; RTC, hwmon, reboot, poweroff, GPIO cells |
+| SMC | `drivers/mfd/macsmc.c`, `rtc-macsmc.c`, `drivers/hwmon/macsmc-hwmon.c`, reboot/poweroff, gpio | 507+ | GPL-2.0-only OR MIT (mfd, rtc, hwmon) | SMC mailbox protocol; RTC, hwmon, reboot, poweroff, GPIO cells; hwmon exposes DT-described `flt `/`ioft` sensors |
 | SPMI | `drivers/spmi/spmi-apple-controller.c` (+ SPMI core) | 495 | GPL-2.0 | Apple SPMI controller for PMICs (PMU/regulators) |
 | PMGR / power domains | `drivers/pmdomain/apple/pmgr-pwrstate.c`, `drivers/soc/apple/apple-pmgr-misc.c`, `drivers/cpufreq/apple-soc-cpufreq.c` | — | GPL-2.0-only OR MIT / GPL-2.0-only | power state machines, cpufreq (DVFS) |
 | RTKit / SART / mailbox | `drivers/soc/apple/rtkit.c`, `rtkit-helper.c`, `sart.c`, `mailbox.c`, `dockchannel.c` | — | GPL-2.0-only OR MIT | Coprocessor boot protocol (ASC mailboxes), shared memory, SART DMA remapper |
@@ -219,18 +219,22 @@ Line counts are from that revision.
 The SMC is a coprocessor reached through RTKit endpoint `0x20` over its
 own ASC mailbox, with a shared-memory window inside the SMC `sram` region.
 The upstream Asahi files inspected (`third_party/asahi-linux/drivers/mfd/
-macsmc.c` and `include/linux/mfd/macsmc.h`, revision `8488d50`) are
-`GPL-2.0-only OR MIT`, so the core protocol is ported under MIT with the
-upstream notice retained.  Verified protocol facts used by `apple_smc`:
+macsmc.c`, `include/linux/mfd/macsmc.h` and
+`drivers/hwmon/macsmc-hwmon.c`, revision `8488d50`) are
+`GPL-2.0-only OR MIT`, so the core protocol and the hwmon cell are ported
+under MIT with the upstream notices retained.  Verified protocol facts used
+by `apple_smc` / `apple_smc_hwmon`:
 
 * DT node `/soc/smc@23e400000` has two register windows: `smc`
   0x23e400000+0x4000 and `sram` 0x23fe00000+0x100000, plus `mboxes`
   pointing at `/soc/mbox@23e408000`; it has no `power-domains`, clocks or
   resets.  Child nodes in the target DTB are `gpio`, `reboot`, `hwmon`,
   `rtc` (`apple,smc-gpio`, `apple,smc-reboot`, `apple,smc-hwmon`,
-  `apple,smc-rtc`) and are not implemented by the core driver.  The SMC
-  node appears immediately before its mailbox sibling in DT order (static
-  audit T27, `make check-smc`).
+  `apple,smc-rtc`).  `apple_smc` instantiates them as `ofw_bus` child
+  devices; only `apple,smc-hwmon` currently has a driver
+  (`apple_smc_hwmon`), while `gpio`/`reboot`/`rtc` remain unattached.  The
+  SMC node appears immediately before its mailbox sibling in DT order
+  (static audit T27/T29, `make check-smc`).
 * SMC commands are 64-bit messages carried as RTKit endpoint messages:
   message `0x10` read key, `0x11` write key, `0x12` get key by index,
   `0x13` get key info, `0x17` initialize, `0x18` notification, `0x20`
@@ -246,9 +250,19 @@ upstream notice retained.  Verified protocol facts used by `apple_smc`:
   `NTAP` flag.
 * Upstream registers RTC, hwmon, reboot/poweroff and GPIO cells, plus an
   atomic mode (`enter_atomic`/`write_atomic`) used by the reboot/poweroff
-  path.  None of those cells or atomic mode is ported yet; the SiliconBSD
-  `apple_smc` module implements only the core protocol, notifications
-  logging and sysctls (see `drivers/soc/README.md`).
+  path.  The hwmon cell is now ported (`apple_smc_hwmon`) as an SMC child
+  device; RTC, reboot/poweroff, GPIO and atomic mode are not ported.  The
+  hwmon cell reads `apple,smc-hwmon` child nodes whose names start with
+  `current-`, `fan-`, `power-`, `temperature-` or `voltage-`; each sensor
+  has a 4-character `apple,key-id` and optional `label`, and upstream reads
+  only `flt ` (32-bit IEEE-754 float) and `ioft` (48.16 fixed point) keys,
+  scaled by 1000 for temperature/voltage/current, 1,000,000 for power and 1
+  for fans (Linux hwmon units).  Upstream's `fan_control` write path is
+  unsafe and intentionally not ported; the FreeBSD cell is read-only.  On
+  `t8103-j313.dtb` the static audit finds 11 sensor children
+  (`current=1`, `power=4`, `temp=4`, `voltage=2`; no fan nodes on this
+  fanless MacBook Air).  Sensor reads and conversions have not executed on
+  hardware (see `drivers/soc/README.md`, T29–T31).
 
 ### 5.1 m1n1 (bootloader / experimentation runtime)
 
@@ -449,8 +463,9 @@ Open technical questions:
    kernel config we may want a dedicated `SILICONBSD` config (GENERIC +
    Apple options) — verify first whether extra options are needed at all.
 10. Licensing: files that are `GPL-2.0-only OR MIT` (e.g. mfd/macsmc,
-    apple_wdt, dcp, iomfb, asahi GPU; `macsmc` is now reused under MIT by
-    `apple_smc`) can be reused under MIT; files that are
+    hwmon/macsmc-hwmon, apple_wdt, dcp, iomfb, asahi GPU; `macsmc` and
+    `macsmc-hwmon` are now reused under MIT by `apple_smc` /
+    `apple_smc_hwmon`) can be reused under MIT; files that are
     `GPL-2.0` only (apple.c ANS, pcie-apple, thunderbolt, spi-hid, dwc3-apple,
     spi-apple, DART, SPMI) must either be ported as GPL-2.0 modules (with
     source obligations) or reimplemented natively from the documented

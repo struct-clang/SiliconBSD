@@ -28,7 +28,7 @@ approach. "Status" uses the project status vocabulary (see README).
 | 12 | Internal keyboard | `hid/spi-hid/spi-hid-apple-*.c` + `spi/spi-apple.c` | `spibus`, `hidbus`, `hkbd`; no Apple SPI driver / SPI-HID | Port `spi-apple` + SPI-HID transport to `spibus`/`hidbus` | Not implemented |
 | 13 | Trackpad | same SPI-HID stack | `hmt` exists for HID multitouch; no SPI-HID | Port SPI-HID + HID multitouch quirks | Not implemented |
 | 14 | Display / TTY | `gpu/drm/apple/dcp.c` + IOMFB; or m1n1 framebuffer | `vt(4)` + `simplefb` (FDT `simple-framebuffer`) | Phase 1: simple framebuffer handoff from m1n1/U-Boot; Phase 2: native DCP | Not implemented |
-| 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD `apple_smc` core module in `drivers/soc/apple_smc/` (MIT option of Asahi `macsmc.c`/`macsmc.h`); core key protocol only, RTC/hwmon/reboot/GPIO cells and atomic mode not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD `apple_smc` core module (`drivers/soc/apple_smc/`, MIT option of Asahi `macsmc.c`/`macsmc.h`) with an `ofw_bus` child-cell framework, plus `apple_smc_hwmon` sensor child module (`drivers/soc/apple_smc_hwmon/`, MIT option of Asahi `macsmc-hwmon.c`); read-only sensor sysctls, no fan-control writes; RTC/reboot/GPIO cells and atomic mode not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe; static `make check-smc` audit for SMC DT and hwmon sensors) |
 | 16 | SPMI / PMIC / regulators / battery | `spmi/spmi-apple-controller.c`, PMIC drivers | none | Native SPMI controller + regulator framework work | Not implemented |
 | 17 | PMGR power states / reset, cpufreq / cpuidle | `pmdomain/apple/pmgr-pwrstate.c` (dual GPL-2.0-only/MIT); `cpufreq/apple-soc-cpufreq.c`; `soc/apple/apple-pmgr-misc.c` (t6000/t6020 only) | none (no PMGR/cpufreq on Apple) | Native `apple_pmgr` pwrstate + `hwreset` module in `drivers/soc/apple_pmgr/` (reused under MIT with attribution); `apple-pmgr-misc.c` not applicable to M1 and not ported; cpufreq/cpuidle not implemented | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 18 | SART DMA address filter | `soc/apple/sart.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_sart` module in `drivers/soc/apple_sart/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
@@ -333,10 +333,15 @@ by this project.
     `SMC_MSG_INITIALIZE`, reads the key count, enables notifications via the
     `NTAP` flag, and implements key read/write/RW, key-by-index
     enumeration, key info and key-exists (`apple_smc.h`).
-    FreeBSD adaptations: no Linux MFD/platform bus; no child sub-drivers or
-    consumer notification API (notifications are rate-limited and logged);
-    no atomic mode; RTKit callbacks run on the RX taskqueue so completions
-    use mutex/condvar; replies are correlated by sequence id so late replies
+    FreeBSD adaptations: no Linux MFD/platform bus, but DT children are
+    instantiated as FreeBSD `ofw_bus` child devices (per-child
+    `ofw_bus_devinfo`, generic OFW getters, `bus_child_pnpinfo` and
+    `bus_get_device_path`, `bus_child_deleted`, `apple_smc_get_handle()`
+    for child cells, `bus_attach_children()` at attach and child deletion
+    first in detach); only the hwmon child cell has a driver; no consumer
+    notification API (notifications are rate-limited and logged); no atomic
+    mode; RTKit callbacks run on the RX taskqueue so completions use
+    mutex/condvar; replies are correlated by sequence id so late replies
     after the 500 ms timeout are discarded; crash completes pending waits;
     `boot_stage` uses `machine/atomic.h`; detach clears the RTKit pointer
     under the command lock before quiescing/freeing; errors are positive
@@ -351,15 +356,60 @@ by this project.
     node has no `power-domains` (`apple_pmgr_power_on_consumer()` is a
     no-op); the mailbox node's own PMGR domain is handled by
     `apple_mailbox`.  Built with `-Werror` and `kldload`/`kldunload`-tested
-    in QEMU `virt` (T28, `tests/logs/drivers-vm-build-smc-2026-12-31.log`);
+    in QEMU `virt` (T28, `tests/logs/drivers-vm-build-smc-2026-12-31.log`;
+    T31 final build with child framework,
+    `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`);
     host-side static DTB audit `make check-smc` (T27,
-    `tests/logs/smc-dtb-audit-2026-12-31.log`) confirms one SMC node, both
-    register windows, mailbox phandle 0x89, four unimplemented child nodes
-    and the DT-order warning.  Status: **Compiles; Tested in VM (module
+    `tests/logs/smc-dtb-audit-2026-12-31.log`; updated T29 hwmon audit
+    `tests/logs/smc-hwmon-dtb-audit-2026-12-31.log`) confirms one SMC node,
+    both register windows, mailbox phandle 0x89, the four child nodes and
+    the DT-order warning.  Status: **Compiles; Tested in VM (module
     load/unload only)** — no SMC/mailbox/RTKit/PMGR node exists in QEMU
-    `virt`, so probe/attach, MMIO, RTKit setup, SRAM mapping, protocol
-    commands, notifications and sysctls have never executed; no hardware
-    testing; cells/atomic mode remain unimplemented.
+    `virt`, so probe/attach, MMIO, RTKit setup, SRAM mapping, child
+    device creation/attachment, protocol commands, notifications and
+    sysctls have never executed; no hardware testing; GPIO/reboot/RTC cells
+    and atomic mode remain unimplemented.
+  * **SMC hwmon sensor cell (2026-12-31)**: `drivers/soc/apple_smc_hwmon/
+    apple_smc_hwmon.c` + `Makefile` — out-of-tree FreeBSD child-cell module
+    ported from Asahi `drivers/hwmon/macsmc-hwmon.c` under the MIT option
+    (upstream MIT notice retained; SiliconBSD additions BSD-2-Clause).
+    `DRIVER_MODULE(apple_smc_hwmon, apple_smc, ...)` with
+    `MODULE_DEPEND(apple_smc_hwmon, apple_smc, 1, 1, 1)` matches the
+    `apple,smc-hwmon` DT child instantiated by `apple_smc`; it obtains the
+    parent handle via `apple_smc_get_handle()`.  FreeBSD has no hwmon
+    midlayer, so each DT sensor child becomes a sysctl node
+    `dev.apple_smc_hwmon.<unit>.<sanitized-node-name>` with optional
+    `label` and read-only `value` in Linux hwmon units (temperature in
+    milli-degrees C, voltage mV, current mA, power uW; fan `input`,
+    optional `minimum`/`maximum`/`target` in RPM).  Sensor keys come from
+    the DT `apple,key-id` property (must be a NUL-terminated 4-character
+    FourCC, 5 bytes with NUL); key info is queried from the parent SMC at
+    attach and sensors whose keys are absent are skipped (attach returns
+    `ENODEV` if no supported sensor remains).  Reads support only `flt `
+    (4-byte IEEE-754 float) and `ioft` (8-byte 48.16 unsigned fixed point)
+    with upstream scaling 1000 (temp/voltage/current), 1,000,000 (power)
+    and 1 (fan), saturating signed 64-bit conversions; other types return
+    `EOPNOTSUPP`.  Upstream's unsafe `fan_control` write path is
+    intentionally not ported; all attributes are read-only, and
+    `apple,fan-mode` is validated for key existence but not exposed.
+    FreeBSD adaptations: sysctl instead of hwmon class (no `sensors(1)`
+    database, no event/notification delivery); attach failure cleans up
+    sysctl context and sensors; detach frees sysctl context and sensors
+    after parent deletes children.  Host-side static audit T29
+    (`make check-smc`, `scripts/audit_smc_dtb.py`, log
+    `tests/logs/smc-hwmon-dtb-audit-2026-12-31.log`) validates the 11
+    hwmon sensor children in `t8103-j313.dtb` (`current=1`, `power=4`,
+    `temp=4`, `voltage=2`; no fan nodes on this fanless model) and reports
+    gpio/reboot/rtc as unimplemented.  Built with `-Werror` and
+    `kldload`/`kldunload`-tested in QEMU `virt` (T30 initial log
+    `tests/logs/drivers-vm-build-smc-hwmon-2026-12-31.log`; T31 final log
+    `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`,
+    `apple_smc_hwmon.ko` 14,320 bytes SHA-256 `99dfa911…7548`,
+    `apple_smc.ko` 28,008 bytes SHA-256 `088124a8…901f`).  Status:
+    **Compiles; Tested in VM (module load/unload only)** — QEMU `virt` has
+    no SMC node, so the hwmon child device never appears; probe/attach,
+    sensor registration, sysctl creation/reads, key lookups and
+    FLT/IOFT conversion paths are unexecuted; no hardware testing.
 * **SPMI** (`apple,t8103-spmi`, `drivers/spmi/spmi-apple-controller.c`,
   `GPL-2.0`): needed to reach PMICs (regulators, RTC? — verify which devices
   are on SPMI vs SMC on M1). FreeBSD has no SPMI bus.
@@ -484,11 +534,11 @@ by this project.
     buffer requests, endpoints, syslog/crashlog and crash paths have never
     executed; no hardware testing.
 * **Status**: SART, mailbox, RTKit core, PMGR pwrstate, DART bypass
-  foundation and SMC core modules compile + load in VM (no hardware test;
-  PMGR/RTKit/DART/SMC semantics unexercised); SMC child cells
-  (RTC/hwmon/reboot/GPIO) and atomic mode, SPMI, DART page tables/busdma
-  integration, cpufreq/cpuidle, `rtkit-helper` and other consumers not
-  implemented.
+  foundation, SMC core and SMC hwmon child cell modules compile + load in
+  VM (no hardware test; PMGR/RTKit/DART/SMC/sensor semantics unexercised);
+  SMC RTC/reboot/GPIO cells, fan control, atomic mode and consumer
+  notification API, SPMI, DART page tables/busdma integration,
+  cpufreq/cpuidle, `rtkit-helper` and other consumers not implemented.
 
 ### 2.14 Networking
 
@@ -521,7 +571,7 @@ amd64) and by some in-tree Wi-Fi/Ethernet drivers.
 | Thunderbolt (`apple.c` + TB core) | Full Linux Thunderbolt/USB4/PCIe tunneling subsystem, RTKit | No | Not feasible now |
 | SPI + SPI-HID | spidev/spi core, HID core, HID-over-SPI | No | Native port on spibus/hidbus |
 | DCP | DRM/KMS, RTKit, backlight, iomfb | DRM not in base; ports DRM amd64-only | Not via LinuxKPI for TTY; simplefb handoff |
-| SMC/SPMI/PMGR/DART | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk, iommu, io-pgtable | Mostly absent; drivers are small | Native ports; PMGR pwrstate, SART/mailbox/RTKit and SMC core ported via MIT option (no genpd/MFD cells); DART bypass/disable foundation reimplemented natively (no page tables yet); SMC cells/SPMI remain |
+| SMC/SPMI/PMGR/DART | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk, iommu, io-pgtable | Mostly absent; drivers are small | Native ports; PMGR pwrstate, SART/mailbox/RTKit, SMC core and SMC hwmon child cell ported via MIT option (no genpd/MFD framework; read-only sysctl sensor nodes in place of hwmon class); DART bypass/disable foundation reimplemented natively (no page tables yet); SMC RTC/reboot/GPIO cells, fan control and SPMI remain |
 | AGX GPU | DRM/GEM/scheduler/fence/ioctl + **Rust** kernel + firmware | DRM not on arm64; no kernel Rust in FreeBSD | See GPU_ROADMAP (long-term) |
 | Wi-Fi (brcmfmac) | cfg80211/mac80211 + firmware | `linuxkpi_wlan` exists in base (used for iwlwifi/mt76?) | Deferred; needs PCIe |
 

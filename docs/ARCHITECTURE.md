@@ -302,7 +302,8 @@ until upstreamed.
 | `apple_pcie` | planned native | pmgr, pinctrl, phy, AIC, MSI | ECAM-compatible host bridge after init; creates PCI domain |
 | `apple_dwc3` + `apple_atcphy` | planned native | dwc3, pmgr, pinctrl, AIC | USB3 on Type-C ports; ATC combo PHY |
 | `apple_spi` + `spi_hid` | planned native | spibus/hidbus, pmgr | Internal keyboard & trackpad |
-| `apple_smc` | native out-of-tree module (`drivers/soc/apple_smc/`, MIT option of Asahi `macsmc.c`/`macsmc.h`); **Compiles; Tested in VM (module load/unload only)** | `apple_mailbox`, `apple_rtkit`, `apple_pmgr` (`MODULE_DEPEND`); mailbox xref must be attached before SMC attach (no deferred probe) | Core SMC key protocol over RTKit endpoint `0x20` + `sram` shared memory: init, key read/write/RW, key-by-index enumeration, key info, key-exists, notifications logging, sysctls (`boot_stage`, `key_count`, `sram_base`, `sram_size`, `key`, `key_info`, `value`) and exported API in `apple_smc.h`. No child cells (`gpio`/`reboot`/`hwmon`/`rtc`), no consumer notification API, no atomic mode. DT order gap: SMC precedes its mailbox sibling; load `apple_mailbox` before `apple_smc`. No SMC/RTKit node in VM, so probe/MMIO/RTKit/SRAM/protocol paths are unexercised; static DTB audit T27 and VM load/unload T28 only; not hardware-tested |
+| `apple_smc` | native out-of-tree module (`drivers/soc/apple_smc/`, MIT option of Asahi `macsmc.c`/`macsmc.h`); **Compiles; Tested in VM (module load/unload only)** | `apple_mailbox`, `apple_rtkit`, `apple_pmgr` (`MODULE_DEPEND`); mailbox xref must be attached before SMC attach (no deferred probe); child cell `apple_smc_hwmon` | Core SMC key protocol over RTKit endpoint `0x20` + `sram` shared memory: init, key read/write/RW, key-by-index enumeration, key info, key-exists, notifications logging, sysctls (`boot_stage`, `key_count`, `sram_base`, `sram_size`, `key`, `key_info`, `value`), exported API in `apple_smc.h` (`apple_smc_get_handle` for child cells) and an `ofw_bus` child-device framework (per-child devinfo, generic OFW getters, `bus_child_pnpinfo`/`bus_get_device_path`, `bus_attach_children`, child deletion in detach). DT children `gpio`/`reboot`/`rtc` remain unattached/unimplemented; no consumer notification API or atomic mode. DT order gap: SMC precedes its mailbox sibling; load `apple_mailbox` before `apple_smc`. No SMC/RTKit node in VM, so probe/MMIO/RTKit/SRAM/protocol/child-attach paths are unexercised; static audits T27/T29 and VM load/unload T28/T31 only; not hardware-tested |
+| `apple_smc_hwmon` | native out-of-tree child-cell module (`drivers/soc/apple_smc_hwmon/`, MIT option of Asahi `macsmc-hwmon.c`); **Compiles; Tested in VM (module load/unload only)** | `apple_smc` (`MODULE_DEPEND`; attaches as an `apple,smc-hwmon` child of `apple_smc`) | Read-only sensor cell: DT `current-*`/`power-*`/`temperature-*`/`voltage-*`/`fan-*` children become `dev.apple_smc_hwmon.<unit>.<name>` sysctl nodes with optional `label` and read-only `value` (mA/uW/m°C/mV) or fan `input`/`minimum`/`maximum`/`target` (RPM), using `flt `/`ioft` conversion; sensors with absent keys skipped; no fan-control writes (upstream `fan_control` not ported), no hwmon midlayer. Static audit T29 finds 11 sensors on `t8103-j313` (current=1, power=4, temp=4, voltage=2; no fans); no SMC node in VM so child attach, sensor registration/sysctl reads and conversions are unexercised; not hardware-tested |
 | `apple_spmi` | planned native | — | PMIC access |
 | `apple_dcp` (phase 2) | planned native | rtkit, iomfb endpoint protocol | Display; phase 1 uses `simple-framebuffer` from m1n1 |
 | `xhci`/`generic_xhci` | in 15.2 upstream | — | External USB via PCIe/USB controllers |
@@ -324,10 +325,12 @@ until upstreamed.
 * New SiliconBSD code: BSD-2-Clause.
 * Imported code keeps its original license and notices; each file records
   upstream repository, commit and original license in `docs/UPSTREAM.md`.
-* Files dual-licensed `GPL-2.0-only OR MIT` (e.g. `macsmc`, `apple_wdt`,
-  `rtkit`, `sart`, DCP/IOMFB, AGX) may be reused under MIT with attribution;
-  the SMC core port (`apple_smc`) keeps the upstream MIT notice in
-  `apple_smc.c` and is BSD-2-Clause for SiliconBSD additions.
+* Files dual-licensed `GPL-2.0-only OR MIT` (e.g. `macsmc`,
+  `macsmc-hwmon`, `apple_wdt`, `rtkit`, `sart`, DCP/IOMFB, AGX) may be
+  reused under MIT with attribution; the SMC core port (`apple_smc`) and
+  hwmon child port (`apple_smc_hwmon`) keep the upstream MIT notices in
+  `apple_smc.c` / `apple_smc_hwmon.c` and are BSD-2-Clause for SiliconBSD
+  additions.
 * Files licensed `GPL-2.0` only are either ported as clearly separated
   GPL-2.0 kernel modules with full source + attribution, or reimplemented
   natively from documented hardware behaviour. No license text is changed.

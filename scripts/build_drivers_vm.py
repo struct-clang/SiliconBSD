@@ -53,7 +53,11 @@ MODULES = (
     ("apple_rtkit", "apple_rtkit/apple_rtkit.ko"),
     ("apple_dart", "apple_dart/apple_dart.ko"),
     ("apple_smc", "apple_smc/apple_smc.ko"),
+    ("apple_smc_hwmon", "apple_smc_hwmon/apple_smc_hwmon.ko"),
 )
+# Modules with no matching device node in QEMU virt (library modules and
+# child-cell drivers that only attach below an Apple SMC device node).
+NO_DEVICE_MODULES = {"apple_rtkit", "apple_smc_hwmon"}
 
 
 class _ReuseTCPServer(socketserver.ThreadingTCPServer):
@@ -190,7 +194,8 @@ def main():
                 st = sh("kldstat -v | grep -E 'apple_sart|apple_' || true",
                         tag="kldstat", check=False)
                 if f"{mod}.ko" not in st or (
-                        mod != "apple_rtkit" and f"simplebus/{mod}" not in st):
+                        mod not in NO_DEVICE_MODULES and
+                        f"simplebus/{mod}" not in st):
                     raise RuntimeError(f"{mod} not listed by kldstat after load")
                 loaded.append((mod, rel, ko))
 
