@@ -161,7 +161,7 @@ Other Apple-enabling changes present in 15.2 (from `git log` of
 | USB DWC3 | `sys/dev/usb/controller/dwc3/dwc3.c` (`snps,dwc3`) with Rockchip/Allwinner glue only | Needs an `apple,t8103-dwc3` glue driver, reset/PHY/power handling, and ATC PHY support |
 | IOMMU | `sys/arm64/iommu` (SMMUv3), `sys/dev/iommu` | No Apple DART driver. Upstream commit message (D39823) says an initial DART bypass driver was planned but is **not present** in 15.2 (`grep` finds no DART code) |
 | Interrupts | `gic_v3_fdt.c` (GICv3) | Apple M1 uses AIC, not GIC; covered by `apple_aic.c` for AIC v1 |
-| SMC / power | none | No SMC, PMGR, SPMI, RTKit, SART drivers; no cpufreq/cpuidle |
+| SMC / power | none | No SMC, SPMI drivers in stock FreeBSD 15.2 (PMGR/RTKit/SART now exist only as out-of-tree, load-tested project modules); no cpufreq/cpuidle |
 | Display | `vt(4)`, `simplefb` (FDT `simple-framebuffer` under `/chosen`) | Needs a producer of the simple-framebuffer (m1n1/DCP handoff or native DCP driver) |
 | Input | `hidbus`, `hkbd`, `hmt`, `spibus` | No Apple SPI controller driver, no SPI-HID transport (keyboard/trackpad) |
 | GPIO | `sys/dev/gpio` + `apple_pinctrl.c` (no IRQs) | GPIO interrupt support missing (needed for e.g. PCIe PERST? — verify) |

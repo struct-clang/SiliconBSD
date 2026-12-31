@@ -47,10 +47,10 @@ HTTP_PORT = 8124
 UPLOAD_PORT = 8125
 KERNBUILDDIR = "/usr/obj/usr/src/arm64.aarch64/sys/GENERIC"
 MODULES = (
+    ("apple_pmgr", "apple_pmgr/apple_pmgr.ko"),
     ("apple_sart", "apple_sart/apple_sart.ko"),
     ("apple_mailbox", "apple_mailbox/apple_mailbox.ko"),
     ("apple_rtkit", "apple_rtkit/apple_rtkit.ko"),
-    ("apple_pmgr", "apple_pmgr/apple_pmgr.ko"),
 )
 
 

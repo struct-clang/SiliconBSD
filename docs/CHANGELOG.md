@@ -3,6 +3,36 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
+## [Unreleased] — 2026-12-31 (PMGR consumer wiring for SART/mailbox)
+
+### Changed
+
+* `drivers/soc/apple_sart/apple_sart.c`, `drivers/soc/apple_mailbox/apple_mailbox.c` —
+  attach now calls `apple_pmgr_power_on_consumer(dev)` to power on any PMGR
+  `power-domains` listed on the device node, and both modules declare
+  `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`.  No runtime PM/refcounting is
+  added: domains are not powered off on detach because they may be shared.
+  `apple_rtkit` remains a library with no own PMGR handling (consumers must
+  power their coprocessor domains first).
+* `drivers/soc/Makefile` and `scripts/build_drivers_vm.py` — load/visit
+  `apple_pmgr` first, then `apple_sart`, `apple_mailbox`, `apple_rtkit`;
+  unload in reverse.
+
+### Verified
+
+* T24: **PASS** (`make vm-drivers`) — all four modules rebuild in the
+  FreeBSD 15.2 VM: `apple_pmgr.ko` unchanged (18,872 bytes, SHA-256
+  `ac0c6d2a…7b5c`), `apple_sart.ko` 14,928 bytes SHA-256
+  `284fcac5…4a82`, `apple_mailbox.ko` 15,816 bytes SHA-256
+  `ea9b2922…bc51`, `apple_rtkit.ko` unchanged (22,400 bytes, SHA-256
+  `462a3423…a3e0`).  Loaded in order id=2/3/4/5 (`apple_pmgr` refcount
+  reached 3 after SART and mailbox loaded), unloaded reverse id=5/4/3/2,
+  clean poweroff.  **Compile + module load/unload only**: QEMU `virt` has
+  no Apple PMGR/SART/mailbox node, so the attach-time PMGR power-on calls,
+  probe/attach, MMIO/IRQ/FIFO and PMGR syscon power/reset paths are all
+  unexecuted; no hardware touched; not hardware-tested.  Log:
+  `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`.
+
 ## [Unreleased] — 2026-12-31 (Milestone 3: PMGR power-state/reset module)
 
 ### Added

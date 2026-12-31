@@ -25,10 +25,14 @@ drivers/soc/
 
 ## `apple_sart`
 
-`apple_sart` has no integrated power-domain/reset handling: the SART sits in
-the `ps_ans2` power domain on T8103.  On hardware it must only be probed/used
-after the consumer has powered that domain through `apple_pmgr` (or another
-mechanism).  The VM build/load test does not exercise hardware registers.
+`apple_sart` powers on the PMGR power domain(s) listed in its DT node's
+`power-domains` property (the SART sits in `ps_ans2` on T8103) during attach
+by calling `apple_pmgr_power_on_consumer(dev)`; `MODULE_DEPEND(apple_sart,
+apple_pmgr, 1, 1, 1)` makes `kldload apple_sart` pull in `apple_pmgr`.  There
+is no runtime PM/refcounting.  Domains are not powered off on detach because
+they may be shared (for example with the ANS2 mailbox), and the attach-time
+power-on path is **unexecuted** in QEMU `virt` (no SART or PMGR node).  The VM
+build/load test does not exercise hardware registers.
 
 API: `apple_sart.h` (`apple_sart_add_allowed_region`,
 `apple_sart_remove_allowed_region`, `apple_sart_from_phandle`).
@@ -45,9 +49,15 @@ transmit with a 500 ms polled timeout on the A2I `full` bit.
 
 FreeBSD port adaptations and caveats:
 
-* No runtime PM / `device_link` / generic mailbox framework.  The consumer's
-  PMGR power domain must be up before `apple_mbox_start()`; the driver does
-  not touch PMGR.
+* No runtime PM / `device_link` / generic mailbox framework.  Attach powers
+  on any PMGR power domain(s) listed in the mailbox node's own
+  `power-domains` property via `apple_pmgr_power_on_consumer(dev)`
+  (`MODULE_DEPEND(apple_mailbox, apple_pmgr, 1, 1, 1)`); domains are not
+  powered off on detach (no refcounting; domains may be shared).  This
+  attach-time power-on path is **unexecuted** in QEMU `virt` (no mailbox or
+  PMGR node); domains belonging to a separate consumer device (e.g. the
+  ANS2 node's `ans`/`apcie0` domains) remain that consumer's responsibility.
+  `apple_mbox_start()` still does not itself touch PMGR.
 * Only the `recv-not-empty` interrupt is requested and (for M3) unmasked at
   the mailbox level.  The level-triggered `send-empty` interrupt is not
   used because FreeBSD has no public per-IRQ disable/enable API; TX FIFO
@@ -63,8 +73,8 @@ FreeBSD port adaptations and caveats:
   they are not serialized against concurrent callers yet.
 * No hardware probe/attach/register/IRQ path has run: QEMU `virt` has no
   `apple,asc-mailbox*` node.  Only compile + `kldload`/`kldunload` is
-  covered by T19/T20 and T22
-  (`tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).
+  covered by T19/T20, T22 and the combined T24 log
+  (`tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`).
 
 API: `apple_mailbox.h` (`apple_mbox_get`, `apple_mbox_get_byname`,
 `apple_mbox_set_rx`, `apple_mbox_start`, `apple_mbox_stop`,
@@ -105,8 +115,11 @@ FreeBSD port adaptations and caveats:
 * Errors are positive FreeBSD `errno` values; `apple_rtkit_send_message()`
   drops the unused Linux `completion` parameter (the mailbox send is
   synchronous).  No `devm_*` helpers: call `apple_rtkit_free()`.
-* No PMGR power-domain or reset handling: the consumer must power up the
-  coprocessor before `apple_rtkit_init()`/`wake()`.
+* No own PMGR power-domain or reset handling: `apple_rtkit` is a library
+  bound to a consumer driver, so the consumer must power up the
+  coprocessor's domains (e.g. with `apple_pmgr_power_on_consumer()`) before
+  `apple_rtkit_init()`/`wake()`.  (`apple_mailbox` attach only powers domains
+  declared on the mailbox node itself.)
 * `rtkit-helper` (SRAM/DMA `apple,rtk-helper-asc4`) and all consumers (ANS2,
   DCP, ACIO, SMC) are **not** ported yet.
 * Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T22, log
@@ -176,11 +189,18 @@ FreeBSD port adaptations and caveats:
 * `apple-pmgr-misc.c` was not ported: its compatibles are only
   `apple,t6000-pmgr-misc` and `apple,t6020-pmgr-misc` (not T8103) and it sets
   `MODULE_LICENSE("GPL")` despite the dual-licensed source header.
-* No other module is wired to `apple_pmgr` yet: `apple_sart`, `apple_mailbox`
-  and `apple_rtkit` do not call the power helpers, and no PCIe/USB/DCP/ANS
-  consumer exists.
-* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T23, log
-  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt` has no
+* `apple_sart` and `apple_mailbox` call `apple_pmgr_power_on_consumer(dev)`
+  during attach and declare `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`;
+  `apple_rtkit` is a library with no device attach and relies on its future
+  consumers.  No PCIe/USB/DCP/ANS consumer exists yet.  The SART/mailbox
+  attach-time power-on calls have **not executed** because those DT nodes are
+  absent in QEMU `virt`, and domains are not powered off on detach (no
+  refcounting).  Load order for module testing is `apple_pmgr`, `apple_sart`,
+  `apple_mailbox`, `apple_rtkit`; `MODULE_DEPEND` pulls in `apple_pmgr` for
+  SART/mailbox even if loaded individually; unload in reverse.
+* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T24, log
+  `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`; T23 original PMGR
+  log `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt` has no
   Apple PMGR `simple-mfd` node, so probe/attach, syscon access, power-state
   transitions, parent recursion and the `hwreset` provider have never
   executed; not hardware-tested.

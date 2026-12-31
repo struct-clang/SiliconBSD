@@ -37,8 +37,10 @@
  * Coprocessors implement IPC protocols (RTKit, SMC, ...) on top of it.
  *
  * FreeBSD port differences from the Linux driver:
- *  - No runtime PM / device links / generic mailbox framework; the
- *    consumer's PMGR power domain must be enabled before start().
+ *  - No runtime PM / device links / generic mailbox framework; attach
+ *    powers on any PMGR power domains listed on the mailbox node itself via
+ *    apple_pmgr_power_on_consumer().  Domains are not powered off on detach
+ *    (no refcounting, domains can be shared with sibling devices).
  *  - Only the "recv-not-empty" interrupt is requested.  FreeBSD does not
  *    expose a public per-IRQ disable/enable API, so the level-triggered
  *    "send-empty" interrupt is not used; apple_mbox_send() polls the
@@ -66,6 +68,7 @@
 #include <dev/ofw/ofw_bus_subr.h>
 
 #include "apple_mailbox.h"
+#include "apple_pmgr.h"
 
 #define	APPLE_ASC_MBOX_CONTROL_FULL	(1U << 16)
 #define	APPLE_ASC_MBOX_CONTROL_EMPTY	(1U << 17)
@@ -437,7 +440,7 @@ apple_mbox_attach(device_t dev)
 	const struct ofw_compat_data *cd;
 	struct apple_mbox *mbox;
 	phandle_t node;
-	int rid;
+	int error, rid;
 
 	mbox = device_get_softc(dev);
 	mbox->dev = dev;
@@ -448,6 +451,12 @@ apple_mbox_attach(device_t dev)
 	mbox->hw = (const struct apple_mbox_hw *)cd->ocd_data;
 
 	node = ofw_bus_get_node(dev);
+	error = apple_pmgr_power_on_consumer(dev);
+	if (error != 0) {
+		device_printf(dev, "failed to power on PMGR domain(s): %d\n",
+		    error);
+		return (error);
+	}
 
 	rid = 0;
 	mbox->regs_res = bus_alloc_resource_any(dev, SYS_RES_MEMORY, &rid,
@@ -525,4 +534,5 @@ static driver_t apple_mbox_driver = {
 };
 
 DRIVER_MODULE(apple_mailbox, simplebus, apple_mbox_driver, 0, 0);
+MODULE_DEPEND(apple_mailbox, apple_pmgr, 1, 1, 1);
 MODULE_VERSION(apple_mailbox, 1);

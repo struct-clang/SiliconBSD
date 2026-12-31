@@ -448,8 +448,10 @@ Current modules:
 * `apple_mailbox` (`drivers/soc/apple_mailbox/`): ASC/T8015/M3 coprocessor
   mailbox (`apple,asc-mailbox-v4`, `apple,t8015-asc-mailbox`,
   `apple,m3-mailbox-v2`); ported from Asahi `drivers/soc/apple/mailbox.c`
-  under its MIT license option. FreeBSD port differences: no runtime PM
-  (consumer must enable the PMGR power domain first), only the
+  under its MIT license option. Attach calls `apple_pmgr_power_on_consumer()`
+  for any `power-domains` on the mailbox node itself (`MODULE_DEPEND` on
+  `apple_pmgr`; no runtime PM, no power-off on detach). FreeBSD port
+  differences: only the
   `recv-not-empty` IRQ is requested, RX callbacks run after the receive spin
   lock is released (bounded 8-message batches), and TX FIFO readiness is
   polled with a 500 ms timeout instead of using the level-triggered
@@ -470,14 +472,16 @@ Current modules:
   pwrstate on/off/status, auto-PM, `apple,min-state`, force-disable/reset,
   always-on, externally-clocked, multi-parent `power-domains` recursion,
   OFW `hwreset` provider and phandle/consumer helpers; no Linux `genpd`, no
-  refcounting, no consumer integration yet.  `apple-pmgr-misc.c` is not
-  applicable to M1 and not ported.
-* `apple_pmgr` now exists but no other module is wired to its power helpers,
-  and all four modules have only been compile/load-tested in QEMU `virt`,
-  which has no matching FDT nodes: probe/attach/MMIO/IRQ/FIFO behavior,
-  RTKit protocol/shmem paths, PMGR syscon/power/reset transitions and all
-  hardware behavior remain untested.  Latest transcript:
-  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log` (T23).
+  refcounting.  `apple-pmgr-misc.c` is not applicable to M1 and not ported.
+* `apple_sart` and `apple_mailbox` call `apple_pmgr_power_on_consumer(dev)`
+  during attach and declare `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`;
+  `apple_rtkit` is a library and relies on its consumers to power domains.
+  All four modules have only been compile/load-tested in QEMU `virt`,
+  which has no matching FDT nodes: the attach-time PMGR power-on calls,
+  probe/attach/MMIO/IRQ/FIFO behavior, RTKit protocol/shmem paths, PMGR
+  syscon/power/reset transitions and all hardware behavior remain untested.
+  Latest transcript: `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`
+  (T24; original PMGR log `drivers-vm-build-pmgr-2026-12-31.log`, T23).
 
 This is **not** part of `GENERIC` yet; loading the module on an Apple machine
 would only register the driver (it will not match a node in QEMU `virt`).

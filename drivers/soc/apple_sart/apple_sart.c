@@ -36,6 +36,11 @@
  * can target them.  Unlike a proper IOMMU no remapping can be done and
  * special support in the consumer driver is required since not all DMA
  * transactions of a single device are subject to SART filtering.
+ *
+ * FreeBSD port note: attach powers on the PMGR power domain(s) listed in the
+ * SART node's DT "power-domains" property through apple_pmgr.  There is no
+ * runtime PM or refcounting in this driver and domains are not powered off
+ * on detach (they may be shared with the ANS2 mailbox and NVMe controller).
  */
 
 #include <sys/param.h>
@@ -56,6 +61,7 @@
 #include <dev/ofw/ofw_bus.h>
 #include <dev/ofw/ofw_bus_subr.h>
 
+#include "apple_pmgr.h"
 #include "apple_sart.h"
 
 #define	APPLE_SART_MAX_ENTRIES	16
@@ -304,7 +310,7 @@ apple_sart_attach(device_t dev)
 	uint8_t flags;
 	vm_paddr_t paddr;
 	size_t size;
-	int i, rid;
+	int error, i, rid;
 
 	sart = device_get_softc(dev);
 	sart->dev = dev;
@@ -313,6 +319,14 @@ apple_sart_attach(device_t dev)
 	if (cd->ocd_data == 0)
 		return (ENXIO);
 	sart->ops = (const struct apple_sart_ops *)cd->ocd_data;
+
+	node = ofw_bus_get_node(dev);
+	error = apple_pmgr_power_on_consumer(dev);
+	if (error != 0) {
+		device_printf(dev, "failed to power on PMGR domain(s): %d\n",
+		    error);
+		return (error);
+	}
 
 	rid = 0;
 	sart->regs_res = bus_alloc_resource_any(dev, SYS_RES_MEMORY, &rid,
@@ -338,7 +352,6 @@ apple_sart_attach(device_t dev)
 		sart->protected_entries |= 1UL << i;
 	}
 
-	node = ofw_bus_get_node(dev);
 	xref = OF_xref_from_node(node);
 	OF_device_register_xref(xref, dev);
 
@@ -464,4 +477,5 @@ static driver_t apple_sart_driver = {
 };
 
 DRIVER_MODULE(apple_sart, simplebus, apple_sart_driver, 0, 0);
+MODULE_DEPEND(apple_sart, apple_pmgr, 1, 1, 1);
 MODULE_VERSION(apple_sart, 1);

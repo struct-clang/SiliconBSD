@@ -31,8 +31,8 @@ approach. "Status" uses the project status vocabulary (see README).
 | 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD SMC driver (MIT-licensed option available) | Not implemented |
 | 16 | SPMI / PMIC / regulators / battery | `spmi/spmi-apple-controller.c`, PMIC drivers | none | Native SPMI controller + regulator framework work | Not implemented |
 | 17 | PMGR power states / reset, cpufreq / cpuidle | `pmdomain/apple/pmgr-pwrstate.c` (dual GPL-2.0-only/MIT); `cpufreq/apple-soc-cpufreq.c`; `soc/apple/apple-pmgr-misc.c` (t6000/t6020 only) | none (no PMGR/cpufreq on Apple) | Native `apple_pmgr` pwrstate + `hwreset` module in `drivers/soc/apple_pmgr/` (reused under MIT with attribution); `apple-pmgr-misc.c` not applicable to M1 and not ported; cpufreq/cpuidle not implemented | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
-| 18 | SART DMA address filter | `soc/apple/sart.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_sart` module in `drivers/soc/apple_sart/` (reused under MIT with attribution) | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
-| 19 | ASC / T8015 / M3 mailbox | `soc/apple/mailbox.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_mailbox` module in `drivers/soc/apple_mailbox/` (reused under MIT with attribution) | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 18 | SART DMA address filter | `soc/apple/sart.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_sart` module in `drivers/soc/apple_sart/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 19 | ASC / T8015 / M3 mailbox | `soc/apple/mailbox.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_mailbox` module in `drivers/soc/apple_mailbox/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 20 | RTKit coprocessor IPC core | `soc/apple/rtkit.c`, `rtkit-crashlog.c`, `rtkit-helper.c`, `rtkit-internal.h` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_rtkit` module in `drivers/soc/apple_rtkit/` (reused under MIT with attribution); `rtkit-helper` + consumers not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 21 | Ethernet (Mac mini/iMac only) | `stmmac` glue | `bge` mentioned in `std.apple` | Not applicable to MacBook Air; out of scope | Not researched |
 | 22 | Wi-Fi (Broadcom) | brcmfmac (upstream) | LinuxKPI `linuxkpi_wlan` exists in base; no arm64 port wiring | Future; LinuxKPI Wi-Fi possible | Not implemented |
@@ -311,15 +311,21 @@ by this project.
     quirk-free syscon path. `drivers/soc/apple/apple-pmgr-misc.c` was **not**
     ported: its compatibles are only `apple,t6000-pmgr-misc` /
     `apple,t6020-pmgr-misc` (not T8103) and it sets `MODULE_LICENSE("GPL")`
-    despite the dual-licensed source header. No other module is wired to
-    `apple_pmgr` yet (SART/mailbox/RTKit and future PCIe/USB/DCP/ANS
-    consumers must call the helpers). Built and `kldload`/`kldunload`-tested
-    alongside the other `drivers/soc/` modules in QEMU `virt` (T23,
-    `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). Status: **Compiles;
-    Tested in VM (module load/unload only)** — QEMU `virt` has no Apple PMGR
-    `simple-mfd` node, so probe/attach, syscon register access, power-state
-    transitions, parent recursion and the `hwreset` provider have never
-    executed; no hardware testing. cpufreq/cpuidle are still not implemented.
+    despite the dual-licensed source header. `apple_sart` and `apple_mailbox`
+    now call `apple_pmgr_power_on_consumer(dev)` during attach and declare
+    `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)` (domains are not powered off on
+    detach; no refcounting; the call is unexecuted in QEMU because those DT
+    nodes are absent). `apple_rtkit` is a library and relies on future
+    consumers; no PCIe/USB/DCP/ANS consumer exists yet. Built and
+    `kldload`/`kldunload`-tested alongside the other `drivers/soc/` modules
+    in QEMU `virt` (T23, `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`;
+    combined load-order wiring test T24,
+    `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`). Status:
+    **Compiles; Tested in VM (module load/unload only)** — QEMU `virt` has no
+    Apple PMGR `simple-mfd` node, so probe/attach, syscon register access,
+    power-state transitions, parent recursion and the `hwreset` provider
+    have never executed; no hardware testing. cpufreq/cpuidle are still not
+    implemented.
 * **RTKit / SART** (`drivers/soc/apple/rtkit.c`, `sart.c`,
   `GPL-2.0-only OR MIT` — dual licensed, can be reused under MIT terms with
   attribution): RTKit is the coprocessor management protocol over ASC
@@ -334,32 +340,42 @@ by this project.
     bootloader-protected entries, clears consumer entries on shutdown, and
     exports `apple_sart_add_allowed_region`,
     `apple_sart_remove_allowed_region` and `apple_sart_from_phandle`.
-    Built against the FreeBSD 15.2 build VM sources and `kldload`/
-    `kldunload`-tested in QEMU `virt` (T19, log
-    `tests/logs/driver-sart-vm-build-2026-12-31.log` and combined T20 log
-    `tests/logs/drivers-vm-build-2026-12-31.log`). Status: **Compiles;
-    Tested in VM (module load/unload only)** — QEMU `virt` has no SART node,
-    so probe/attach/register access never ran; no hardware testing. It has
-    no PMGR/power-domain handling yet (on T8103 the SART is in `ps_ans2`),
-    so it must not be enabled before the power domain is up.
+    Attach powers on the PMGR power domain(s) listed in the SART node's
+    `power-domains` property via `apple_pmgr_power_on_consumer(dev)`; the
+    module declares `MODULE_DEPEND(apple_sart, apple_pmgr, 1, 1, 1)`, has no
+    runtime PM/refcounting, and does not power domains off on detach
+    (domains may be shared). Built against the FreeBSD 15.2 build VM sources
+    and `kldload`/`kldunload`-tested in QEMU `virt` (T19, log
+    `tests/logs/driver-sart-vm-build-2026-12-31.log`; combined T20 log
+    `tests/logs/drivers-vm-build-2026-12-31.log`; PMGR wiring T24,
+    `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`). Status:
+    **Compiles; Tested in VM (module load/unload only)** — QEMU `virt` has no
+    SART node and no PMGR node, so probe/attach/register access and the
+    attach-time PMGR power-on call never ran; no hardware testing.
   * **ASC / T8015 / M3 mailbox (2026-12-31)**: `drivers/soc/apple_mailbox/
     apple_mailbox.c` + `apple_mailbox.h` — out-of-tree FreeBSD kernel
     module ported from Asahi `mailbox.c` under its MIT option. Implements
     the ASC/T8015/M3 register maps, A2I/I2A FIFO protocol (96-bit messages),
     `recv-not-empty` IRQ draining, receive callback registration, and a
     500 ms polled TX FIFO wait. FreeBSD adaptations: no runtime PM/device
-    links (consumer must bring up its PMGR power domain first); only
-    `recv-not-empty` is requested (TX `send-empty` level IRQ is avoided by
-    polling because FreeBSD has no public per-IRQ disable/enable API); RX
-    callback runs in ithread/poll context with the receive spin mutex
-    released after a bounded (8-message) FIFO batch, so consumers may queue
-    taskqueue work; start/stop are not yet serialized. Built and
-    `kldload`/`kldunload`-tested alongside SART in QEMU `virt` (T20 and T22,
+    links; attach powers on any PMGR power domain(s) listed on the mailbox
+    node itself via `apple_pmgr_power_on_consumer(dev)` and declares
+    `MODULE_DEPEND(apple_mailbox, apple_pmgr, 1, 1, 1)` (domains are not
+    powered off on detach; no refcounting; consumer-owned domains on separate
+    nodes remain the consumer's responsibility); only `recv-not-empty` is
+    requested (TX `send-empty` level IRQ is avoided by polling because
+    FreeBSD has no public per-IRQ disable/enable API); RX callback runs in
+    ithread/poll context with the receive spin mutex released after a
+    bounded (8-message) FIFO batch, so consumers may queue taskqueue work;
+    start/stop are not yet serialized. Built and `kldload`/`kldunload`-tested
+    alongside SART in QEMU `virt` (T20, T22 and PMGR wiring T24,
     `tests/logs/drivers-vm-build-2026-12-31.log`,
-    `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`). Status: **Compiles;
-    Tested in VM (module load/unload only)** — no mailbox DT node exists in
-    QEMU `virt`, so probe/attach/register/IRQ/FIFO code has never executed;
-    no hardware testing.
+    `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`,
+    `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`). Status:
+    **Compiles; Tested in VM (module load/unload only)** — no mailbox DT node
+    exists in QEMU `virt` and no PMGR node exists, so
+    probe/attach/register/IRQ/FIFO and the attach-time PMGR power-on call have
+    never executed; no hardware testing.
   * **RTKit core (2026-12-31)**: `drivers/soc/apple_rtkit/apple_rtkit.c` +
     `apple_rtkit.h` — out-of-tree FreeBSD kernel module ported from Asahi
     `drivers/soc/apple/rtkit.c`, `rtkit-internal.h` and
@@ -373,10 +389,12 @@ by this project.
     `recv_message_early`, `shmem_setup`, `shmem_destroy`). FreeBSD
     adaptations: `shmem_setup` is required (no `dma_alloc_coherent`
     fallback), `iomem` is a `bus_space` mapping, errors are positive errno,
-    no PMGR/reset handling, and `rtkit-helper` + all consumers (ANS2, DCP,
-    ACIO, SMC) are not ported. Built in the FreeBSD 15.2 VM and
+    no own PMGR/reset handling (consumers must power the coprocessor domains
+    before init/wake), and `rtkit-helper` + all consumers (ANS2, DCP, ACIO,
+    SMC) are not ported. Built in the FreeBSD 15.2 VM and
     `kldload`/`kldunload`-tested in dependency order after `apple_mailbox`
-    in QEMU `virt` (T22, `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).
+    in QEMU `virt` (T22, `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`;
+    T24 combined load order).
     Status: **Compiles; Tested in VM (module load/unload only)** — no RTKit
     node exists in QEMU `virt`, so management messages, completions,
     buffer requests, endpoints, syslog/crashlog and crash paths have never

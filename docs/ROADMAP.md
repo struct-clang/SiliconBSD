@@ -62,8 +62,10 @@ docs + infrastructure.
     entry preservation and shutdown clearing; builds and `kldload`/
     `kldunload`s in snapshot QEMU `virt` (T19, `tests/logs/driver-sart-vm-build-2026-12-31.log`).
     **Compile + module load/unload only**; no SART device exists in QEMU so
-    probe/hardware I/O was not exercised, and the module is not wired to
-    `apple_pmgr` yet.
+    probe/hardware I/O was not exercised. Attach now calls
+    `apple_pmgr_power_on_consumer()` with a `MODULE_DEPEND` on `apple_pmgr`
+    (T24), but the call is unexecuted and domains are not powered off on
+    detach.
   * [x] ASC/T8015/M3 mailbox driver ported to FreeBSD
     (`drivers/soc/apple_mailbox/`, MIT option of Asahi `mailbox.c`):
     ASC/T8015/M3 registers, A2I/I2A FIFOs, `recv-not-empty` IRQ handler,
@@ -71,8 +73,9 @@ docs + infrastructure.
     `kldunload`s alongside SART in QEMU `virt` (T20,
     `tests/logs/drivers-vm-build-2026-12-31.log`). **Compile + module
     load/unload only**; no mailbox node exists in QEMU, so probe/attach,
-    MMIO, IRQ and FIFO paths are unexecuted; not wired to `apple_pmgr` and
-    no runtime PM yet.
+    MMIO, IRQ and FIFO paths are unexecuted; attach calls
+    `apple_pmgr_power_on_consumer()` with a `MODULE_DEPEND` on `apple_pmgr`
+    (T24, unexecuted; no power-off on detach), and no runtime PM yet.
   * [x] Native RTKit core ported to FreeBSD
     (`drivers/soc/apple_rtkit/`, MIT option of Asahi `rtkit.c` +
     `rtkit-crashlog.c`): protocol v11-v12 management, endpoints, power
@@ -81,11 +84,11 @@ docs + infrastructure.
     `kldload`/`kldunload`s after `apple_mailbox` in QEMU `virt` (T22,
     `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`). **Compile +
     module load/unload only**; no RTKit node exists in QEMU, so protocol,
-    shmem/buffer requests and crash handling are unexercised; not wired to
-    `apple_pmgr`; `rtkit-helper` and consumers not ported; not
-    hardware-tested.
+    shmem/buffer requests and crash handling are unexercised; RTKit is a
+    library with no own PMGR handling (consumers must power their domains);
+    `rtkit-helper` and consumers not ported; not hardware-tested.
   * [ ] Wire SART region allocation into a consumer (ANS2) and validate on
-    physical hardware after wiring it to `apple_pmgr`.
+    physical hardware.
 - [~] Native PMGR power-domain driver (needed by PCIe/USB/DCP/ANS).
   * [x] PMGR pwrstate/reset module ported to FreeBSD
     (`drivers/soc/apple_pmgr/`, MIT option of Asahi `pmgr-pwrstate.c`):
@@ -97,8 +100,14 @@ docs + infrastructure.
     module load/unload only**; no PMGR node exists in QEMU, so probe/attach,
     syscon register access, power transitions, parent recursion and reset
     handling are unexecuted; not hardware-tested.
-  * [ ] Wire `apple_pmgr` helpers into SART/mailbox/RTKit and future
-    PCIe/USB/DCP/ANS consumers; validate on physical hardware.
+  * [x] Wire SART and mailbox attach to `apple_pmgr_power_on_consumer()`
+    with `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; builds and loads in
+    dependency order in QEMU `virt` (T24,
+    `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`). **Unexecuted**
+    in VM (no SART/mailbox/PMGR nodes); no power-off on detach; not
+    hardware-tested.
+  * [ ] Wire remaining PMGR helpers into RTKit consumers (ANS2/DCP/ACIO) and
+    future PCIe/USB/DCP/ANS consumers; validate on physical hardware.
   * Not ported: `apple-pmgr-misc.c` (only t6000/t6020 compatibles, not M1)
     and cpufreq/cpuidle.
 - [ ] Native DART driver (bypass first, then page tables).
