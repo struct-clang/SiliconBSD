@@ -3,6 +3,222 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
+## [Unreleased] — 2026-12-31 (Milestone 3: PMGR power-state/reset module)
+
+### Added
+
+* `drivers/soc/apple_pmgr/apple_pmgr.c` / `apple_pmgr.h` / `Makefile` —
+  native FreeBSD out-of-tree kernel module for Apple PMGR device power states
+  and resets, ported from Asahi Linux `drivers/pmdomain/apple/pmgr-pwrstate.c`
+  under the upstream MIT option (attribution retained; project header
+  BSD-2-Clause).  Implements the PMGR pwrstate register layout and policy
+  (active/clock-gated/power-gated targets, `AUTO_ENABLE`, `apple,min-state`,
+  force-disable/force-reset pre-actions, always-on attach handling,
+  externally-clocked active tolerance, 100 x 1 us polling with `DELAY(1)`),
+  multi-parent `power-domains` recursion (up to 8 parents; 74 of 140
+  `t8103-j313` nodes declare parents, up to 4), OFW `hwreset(4)` provider
+  registration, phandle helpers and consumer `power-domains` helpers in
+  `apple_pmgr.h`.  FreeBSD adaptations: no Linux `genpd`/refcounting/device
+  links; registers accessed through the parent `simple-mfd` `syscon` handle
+  using the child `reg` offset (avoiding the 15.2 `simple_mfd` child resource
+  quirk); per-domain spin mutex; positive errno; parent lookup deferred to
+  power-on (returns `ENODEV` until attached).  `apple-pmgr-misc.c` was not
+  ported (compatibles only t6000/t6020, not M1; `MODULE_LICENSE("GPL")`).
+* `drivers/soc/Makefile` builds `apple_sart`, `apple_mailbox`, `apple_rtkit`
+  and `apple_pmgr`; `scripts/build_drivers_vm.py` loads them in dependency
+  order and unloads them in reverse.
+
+### Verified
+
+* T23: **PASS** (`make vm-drivers`) — `apple_sart.ko` (14,392 bytes,
+  SHA-256 `17a65c73…ec8a`, unchanged), `apple_mailbox.ko` (15,256 bytes,
+  SHA-256 `d34f642f…eaa`, unchanged), `apple_rtkit.ko` (22,400 bytes,
+  SHA-256 `462a3423…a3e0`, unchanged) and `apple_pmgr.ko` (18,872 bytes,
+  SHA-256 `ac0c6d2a…7b5c`) compile cleanly with `-Werror` and
+  `kldload`/`kldunload` in dependency order in QEMU `virt` (`kldstat -v`
+  shows `simplebus/apple_sart`, `simplebus/apple_mailbox`, `apple_rtkit`,
+  `simplebus/apple_pmgr`; unloaded reverse order; clean poweroff).
+  **Compile + module load/unload only**: QEMU `virt` has no Apple
+  SART/mailbox/RTKit/PMGR nodes and no Apple hardware was touched;
+  probe/attach/MMIO/IRQ/FIFO, RTKit protocol/shmem/crash handling, and all
+  PMGR syscon power/reset/parent-recursion paths are unexercised; no consumer
+  is wired to `apple_pmgr`; not hardware-tested.  Log:
+  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`.
+
+## [Unreleased] — 2026-12-31 (Milestone 3: RTKit IPC core module + mailbox RX rework)
+
+### Added
+
+* `drivers/soc/apple_rtkit/apple_rtkit.c` / `apple_rtkit.h` / `Makefile` —
+  native FreeBSD out-of-tree kernel module for the Apple RTKit coprocessor
+  IPC core, ported from Asahi Linux `drivers/soc/apple/rtkit.c`,
+  `rtkit-internal.h` and `rtkit-crashlog.c` under the upstream MIT option
+  (attribution retained; project header BSD-2-Clause). Implements RTKit
+  protocol v11-v12 management (HELLO/EPMAP/STARTEP, AP/IOP power states),
+  endpoint bitmap, syslog/OSLOG/ioreport/crashlog endpoints and crashlog
+  dump, ordered RX via a single-thread taskqueue with an embedded `rx_task`
+  and spin-locked message FIFO, mutex/condvar completions with 1000 ms
+  timeout, and `apple_rtkit_ops` callbacks (`crashed`, `recv_message`,
+  `recv_message_early`, `shmem_setup`, `shmem_destroy`).  FreeBSD adaptations:
+  `shmem_setup` is required (no DMA-coherent fallback), `iomem` is a
+  `bus_space` mapping, errors are positive errno, no PMGR/reset handling,
+  and `rtkit-helper` + consumers (ANS2, DCP, ACIO, SMC) are not ported.
+* `drivers/soc/Makefile` now builds `apple_sart`, `apple_mailbox` and
+  `apple_rtkit`; `scripts/build_drivers_vm.py` loads modules in dependency
+  order, unloads them in reverse order, and accepts library modules without
+  a `simplebus` device entry (`apple_rtkit` is listed by its module name).
+
+### Changed
+
+* `apple_mailbox` RX drain now reads up to 8 FIFO messages per batch and
+  invokes the registered callback after releasing the receive spin mutex,
+  allowing `apple_rtkit` to enqueue taskqueue work from the callback; the
+  mailbox module hash changed accordingly (T22).
+
+### Verified
+
+* T22: **PASS** (`make vm-drivers`) — `apple_sart.ko` (14,392 bytes,
+  SHA-256 `17a65c73…ec8a`, unchanged), `apple_mailbox.ko` (15,256 bytes,
+  SHA-256 `d34f642f…eaa`) and `apple_rtkit.ko` (22,400 bytes, SHA-256
+  `462a3423…a3e0`) compile cleanly with `-Werror` and `kldload`/`kldunload`
+  in dependency order in QEMU `virt` (`kldstat -v` shows
+  `simplebus/apple_sart`, `simplebus/apple_mailbox`, `apple_rtkit`; clean
+  poweroff). **Compile + module load/unload only**: QEMU `virt` has no
+  Apple SART/mailbox/RTKit nodes and no Apple hardware was touched;
+  probe/attach/MMIO/IRQ/FIFO and all RTKit protocol/shmem/crash paths are
+  unexercised. Log: `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`.
+
+## [Unreleased] — 2026-12-31 (Host-side post-m1n1/U-Boot DTB fixup simulation)
+
+### Added
+
+* `scripts/simulate_apple_dtb.py` + `make simulate-dtb` (T21): host-only
+  simulation of m1n1 `dt_set_memory`, `dt_set_fb` and CPU spin-table
+  `cpu-release-addr` fixups on the compiled Asahi `t8103-j313.dtb`, producing
+  `build/dt/apple-sim/t8103-j313-post-m1n1.dtb` (passes
+  `check-apple-dtb.sh --stage ready`) and a modelled U-Boot
+  `ft_board_setup()` `stdout-path=/chosen/framebuffer` variant (fails
+  `ready` as expected). Log: `tests/logs/apple-dtb-sim-2026-12-31.log`.
+  Values are synthetic; m1n1/U-Boot are not executed and no hardware, disk,
+  ESP, NVRAM or boot setting is touched.
+
+## [Unreleased] — 2026-12-31 (Milestone 3: ASC/M3 mailbox module + multi-module build)
+
+### Added
+
+* `drivers/soc/apple_mailbox/apple_mailbox.c` / `apple_mailbox.h` — native
+  FreeBSD out-of-tree kernel module for the Apple ASC/T8015/M3 coprocessor
+  mailbox, ported from Asahi Linux `drivers/soc/apple/mailbox.c` under its
+  MIT license option (attribution retained; project header BSD-2-Clause).
+  Implements the 96-bit mailbox message protocol, ASC/T8015/M3 register
+  layouts, A2I/I2A FIFOs, `recv-not-empty` interrupt ithread handler,
+  receive callback registration, and a 500 ms polled TX full-bit wait.
+  FreeBSD port notes: no runtime PM/device links (consumer must enable the
+  PMGR power domain first); only `recv-not-empty` IRQ requested (avoids the
+  level-triggered `send-empty` IRQ because FreeBSD lacks a public per-IRQ
+  disable/enable API); RX callback runs under a spin mutex and must not
+  sleep; start/stop are not yet serialized against concurrent callers.
+* `drivers/soc/` restructured into subdirectories (`apple_sart/`,
+  `apple_mailbox/`, recursive `Makefile`) so `scripts/build_drivers_vm.py`
+  builds and tests every module in one snapshot VM run; `Makefile` target
+  `vm-drivers` now logs to `tests/logs/drivers-vm-build-<UTC date>.log`
+  and uploads all `.ko` files to `build/drivers-out/`.
+* Docs updated: `docs/DRIVER_AUDIT.md` (mailbox row + §2.13 details),
+  `docs/ROADMAP.md` (mailbox ported, RTKit next), `docs/TESTING.md` (T20),
+  `docs/HARDWARE_SUPPORT.md`, `docs/BUILDING.md` §7.2, `README.md`,
+  `drivers/soc/README.md`.
+
+### Verified
+
+* T20: **PASS** (`make vm-drivers`) — `apple_sart.ko` (14,392 bytes,
+  SHA-256 `17a65c73…ec8a`, unchanged) and `apple_mailbox.ko` (15,040 bytes,
+  SHA-256 `102f1026…5b7c`) build cleanly with `-Werror` and both
+  `kldload`/`kldunload` in QEMU `virt` (`kldstat -v` shows
+  `simplebus/apple_sart`, `simplebus/apple_mailbox`; clean poweroff).
+  **Compile + module load/unload only**: QEMU `virt` has no Apple SART or
+  mailbox nodes and no Apple hardware was touched; probe/attach/MMIO/IRQ/FIFO
+  paths are unexercised.
+
+## [Unreleased] — 2026-12-31 (Milestone 3 start: SART DMA filter module)
+
+### Added
+
+* `drivers/soc/apple_sart.c` / `apple_sart.h` (now moved to
+  `drivers/soc/apple_sart/`) — native FreeBSD out-of-tree
+  kernel module for the Apple SART DMA address filter, ported from Asahi
+  Linux `drivers/soc/apple/sart.c` under its MIT license option (upstream
+  attribution retained; SiliconBSD files BSD-2-Clause). Supports the
+  SART v0/v2/v3 register layouts (`apple,t8015-sart`, `apple,t8103-sart`,
+  `apple,t6000-sart`), preserves bootloader-protected entries, clears
+  consumer entries on shutdown, and exports `apple_sart_add_allowed_region`,
+  `apple_sart_remove_allowed_region` and `apple_sart_from_phandle`.
+  No PMGR/power-domain handling yet.
+* `drivers/soc/Makefile`, `drivers/soc/README.md` — out-of-tree module build
+  against FreeBSD 15.2 `SYSDIR`/`KERNBUILDDIR`.
+* `scripts/build_drivers_vm.py` / `make vm-drivers` — boots
+  `siliconbsd-build-15.2.qcow2` with `-snapshot`, fetches a hash-verified
+  `drivers/soc` tarball over host HTTP, builds with the kernel's `-Werror`
+  flags, runs `kldload`/`kldstat`/`kldunload`, uploads the `.ko` to
+  `build/drivers-out/`, and records the transcript.
+* Docs updated: `docs/DRIVER_AUDIT.md` (SART row split/added, §2.13),
+  `docs/ROADMAP.md` (Milestone 3 in progress), `docs/TESTING.md` (T19),
+  `docs/HARDWARE_SUPPORT.md`, `docs/BUILDING.md` §7.2, `README.md`.
+
+### Verified
+
+* T19: **PASS** (`make vm-drivers`) — `apple_sart.ko` 14,392 bytes SHA-256
+  `17a65c735eba7664f270abfaf66f6fd544ea30cfa2f128fbd0c7c2f3ba16ec8a`
+  builds cleanly and `kldload`s/`kldunload`s in QEMU `virt`
+  (`tests/logs/driver-sart-vm-build-2026-12-31.log`). **Compile + module
+  load/unload only**: QEMU `virt` has no SART device and no Apple hardware
+  was touched; probe/MMIO is unexercised.
+
+## [Unreleased] — 2026-12-31 (Milestone 2: recovery + serial-capture plans)
+
+### Added
+
+* `docs/RECOVERY.md` — approval-gated recovery plan for MacBook Air M1
+  (`j313`): protected partitions (System Recovery `Apple_APFS_Recovery`,
+  iBoot System Container, existing macOS), macOS/Startup Options/recoveryOS/
+  1TR/DFU recovery paths, backup/restore of existing `m1n1/boot.bin`,
+  preconditions + approval checklist, failure decision tree. Draft only;
+  no physical disk/ESP/NVRAM/boot configuration was read or changed.
+* `docs/SERIAL_CAPTURE.md` — serial capture plan: source constraints
+  (Apple debug UART on the DFU USB-C port with 1.2 V logic; m1n1 release
+  proxy backdoor virtual UART over USB; U-Boot `stdout-path` rewrite;
+  `serial@235200000`), capture options (m1n1 proxy tools including the
+  upstream `proxyclient/tools/freebsd.py` research lead, `macvdmtool`/
+  SuperSpeed cable, Central Scrutinizer/DIY USB-PD, QEMU PL011 baseline),
+  and required approved-test capture procedure.
+* Linked both plans from `README.md`, `docs/ROADMAP.md` Milestone 2,
+  `docs/TESTING.md` §6 and `docs/INSTALLATION.md` §3.4.
+
+## [Unreleased] — 2026-12-31 (Milestone 1: clean VM baseline qcow2 + raw)
+
+### Added
+
+* `scripts/build_vm_image.py` / `make clean-image` — boots a disposable
+  overlay of the build disk (source disk untouched), removes `/usr/src`
+  (1.7 GiB), `/usr/obj` (10 GiB), build logs and temp files, zeroes free
+  blocks, and exports standalone sparse qcow2 and raw VM baselines under
+  `build/vm/`.
+* `scripts/vm_clean_test.py` / `make vm-clean-test` — snapshot boots both
+  clean images under QEMU/HVF and verifies the locally built kernel SHA-256,
+  absence of `/usr/src` and `/usr/obj`, `/root` contents and clean disk
+  usage, ending with guest `poweroff`.
+* Evidence: `tests/logs/vm-clean-image-2026-12-31.log`,
+  `tests/logs/vm-clean-manifest.txt`, `tests/logs/vm-clean-qcow2-15.2.log`,
+  `tests/logs/vm-clean-raw-15.2.log` (T18).
+
+### Verified
+
+* Clean VM baseline build + boot tests: **PASS** — qcow2 (2,886,008,832 bytes,
+  sparse) and raw (40 GiB virtual, sparse ~3 GiB physical) both reach login,
+  report kernel SHA-256 `402af02a…d50b3`, show `/usr/src`/`/usr/obj` absent
+  (`CLEAN_OK`), 2.5 GiB used on 38 GiB root, and shut down cleanly.
+  Caveat: this is a VM test/development baseline with a stale pkgbase DB,
+  not a SiliconBSD Base installer and not an Apple boot artifact.
+
 ## [Unreleased] — 2026-12-31 (Milestone 2: boot-chain audit — GNU ld U-Boot + static validator)
 
 ### Added

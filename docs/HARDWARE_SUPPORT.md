@@ -53,8 +53,10 @@ Every item uses exactly one of the project status categories:
 
 | Component | Status | Notes |
 |---|---|---|
-| PMGR power domains / clock gates | Not implemented | Needed to power up PCIe, USB, DCP, ANS; critical dependency |
-| ASC mailbox / RTKit / SART core | Not implemented | Needed by ANS2, DCP, ACIO; MIT-licensed upstream logic exists (RTKit/SART) |
+| PMGR power states / reset | Compiles; Tested in VM (module load only) | `drivers/soc/apple_pmgr/` (MIT option of Asahi `pmgr-pwrstate.c`); pwrstate on/off/status, auto-PM, min-state, force-disable/reset, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider and helpers; builds and `kldload`/`kldunload`s in QEMU `virt` (T23). No PMGR node in VM; probe/attach, syscon access, power transitions and reset calls not executed; no consumer wired; `apple-pmgr-misc.c` not applicable to M1/not ported; not hardware-tested |
+| SART DMA address filter | Compiles; Tested in VM (module load only) | `drivers/soc/apple_sart/` (MIT option of Asahi `sart.c`); v0/v2/v3 layouts; builds and `kldload`/`kldunload`s in QEMU `virt` (T19/T20). No SART node in VM; probe/MMIO not executed; no integrated PMGR power-domain handling; not hardware-tested |
+| ASC/T8015/M3 mailbox | Compiles; Tested in VM (module load only) | `drivers/soc/apple_mailbox/` (MIT option of Asahi `mailbox.c`); FIFOs + `recv-not-empty` IRQ handler + polled TX; builds and `kldload`/`kldunload`s in QEMU `virt` (T20). No mailbox node in VM; probe/MMIO/IRQ/FIFO not executed; no integrated PMGR/runtime PM; not hardware-tested |
+| RTKit core | Compiles; Tested in VM (module load only) | `drivers/soc/apple_rtkit/` (MIT option of Asahi `rtkit.c`, `rtkit-crashlog.c`); RTKit v11-v12 protocol, endpoint/power state management, syslog/OSLOG/ioreport/crashlog, taskqueue RX, cv completions; builds and `kldload`/`kldunload`s in QEMU `virt` (T22). No RTKit node in VM; protocol/shmem/crash paths unexecuted; requires consumer `shmem_setup`; no integrated PMGR/reset handling; `rtkit-helper` and consumers not ported; not hardware-tested |
 | DART IOMMU | Not implemented | No FreeBSD DART driver; bypass vs page tables under investigation |
 | ANS2 internal NVMe storage | Not implemented | Native driver needed; Asahi `nvme/host/apple.c` is the register reference; FreeBSD `nvme(4)` core reusable |
 | PCIe host bridge (`apple,pcie`) | Not implemented | Generic ECAM driver cannot initialise the Apple controller alone |

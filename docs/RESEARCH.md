@@ -241,6 +241,16 @@ Line counts are from that revision.
   when ISP is initialized (otherwise the placeholder may keep `reg = 0`).
 * `src/nvme.c`, `src/pcie.c`, `src/dart.c`, `src/pmgr.c` document register
   sequences that are useful references for native drivers.
+* Existing FreeBSD-specific host tool: `proxyclient/tools/freebsd.py`
+  (present at pinned `90426cc`). It loads U-Boot, a DTB and optional
+  loader/kernel into memory via the m1n1 proxy, rewrites U-Boot's `bootcmd`
+  (`bootefi` from memory or `nvme_boot` from ESP), sets `/chosen/bootarg`
+  and calls `kboot_prepare_dt()`/`kboot_boot()`. Its comments say it
+  historically expected a modified FreeBSD loader to treat the kernel like
+  an initramfs; it has not been validated with our 15.2 loader/kernel. This
+  is a research lead for tethered development, not a tested path. m1n1
+  proxy also provides a USB virtual UART (`proxyclient/tools/picocom-sec.sh`,
+  `docs/sw/tethered-boot*.md`); see `docs/SERIAL_CAPTURE.md`.
 
 ### 5.2 Asahi U-Boot (`AsahiLinux/u-boot` branch `asahi`)
 

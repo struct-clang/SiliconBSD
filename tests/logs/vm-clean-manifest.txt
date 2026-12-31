@@ -1,0 +1,33 @@
+SiliconBSD — clean FreeBSD 15.2 arm64 VM baseline manifest
+Date: 2026-12-31 (local)
+
+Source build disk: build/vm/siliconbsd-build-15.2.qcow2
+  (locally built unmodified FreeBSD 15.2 kernel + world installed;
+   /usr/src, /usr/obj, build logs removed in a disposable overlay and
+   free blocks zeroed before export)
+
+Boot kernel SHA-256 (must match locally built kernel):
+  402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3
+
+Exports (both boot-tested under QEMU/HVF, snapshot/read-only):
+  qcow2: build/vm/siliconbsd-15.2-clean.qcow2
+    logical file size: 2886008832 bytes
+    physical blocks:   2899574784 bytes (sparse)
+    virtual disk size: 42949672960 bytes
+    sha256:            1dcf7fd5cb8607464e3d5f74586134c2c06cd7696c1ff63e2246a47175beca86
+  raw: build/vm/siliconbsd-15.2-clean.raw
+    logical file size: 42949672960 bytes
+    physical blocks:   2936602624 bytes (sparse)
+    virtual disk size: 42949672960 bytes
+    sha256:            160f4cdaac17b5de3f54f8817fbc98a5670083369f4ef39db56e4cdef21156ad
+
+Cleanup evidence: tests/logs/vm-clean-image-2026-12-31.log
+Boot tests:       tests/logs/vm-clean-qcow2-15.2.log
+                  tests/logs/vm-clean-raw-15.2.log
+
+Caveats:
+  * The pkgbase package database is stale after make installworld
+    (documented in docs/TESTING.md T8); pkg(8) must not be used to
+    manage this baseline image.
+  * This is a VM test/development baseline, not a SiliconBSD Base
+    installation image and not an Apple Silicon boot artifact.

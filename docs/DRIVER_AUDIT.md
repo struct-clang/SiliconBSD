@@ -1,6 +1,6 @@
 # SiliconBSD — Hardware & Driver Audit
 
-Status: living document, last reviewed 2026-12-28.
+Status: living document, last reviewed 2026-12-31.
 Target machine: **MacBook Air (M1, 2020)** — Apple M1 (`T8103`), board `j313`.
 
 This document inventories every hardware block relevant to SiliconBSD Base and
@@ -30,13 +30,15 @@ approach. "Status" uses the project status vocabulary (see README).
 | 14 | Display / TTY | `gpu/drm/apple/dcp.c` + IOMFB; or m1n1 framebuffer | `vt(4)` + `simplefb` (FDT `simple-framebuffer`) | Phase 1: simple framebuffer handoff from m1n1/U-Boot; Phase 2: native DCP | Not implemented |
 | 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD SMC driver (MIT-licensed option available) | Not implemented |
 | 16 | SPMI / PMIC / regulators / battery | `spmi/spmi-apple-controller.c`, PMIC drivers | none | Native SPMI controller + regulator framework work | Not implemented |
-| 17 | Power mgmt / cpufreq / cpuidle | `cpufreq/apple-soc-cpufreq.c`, `pmdomain/apple/*`, `soc/apple/apple-pmgr-misc.c` | none (no cpufreq on Apple) | Native PMGR driver; cpuidle via WFI | Not implemented |
-| 18 | CPU coprocessors (RTKit, SART, ASC mailboxes) | `soc/apple/rtkit.c`, `rtkit-helper.c`, `sart.c`, `mailbox.c` | none | Native FreeBSD RTKit/SART core (needed by ANS2, DCP, ACIO, SEP) | Not implemented |
-| 19 | Ethernet (Mac mini/iMac only) | `stmmac` glue | `bge` mentioned in `std.apple` | Not applicable to MacBook Air; out of scope | Not researched |
-| 20 | Wi-Fi (Broadcom) | brcmfmac (upstream) | LinuxKPI `linuxkpi_wlan` exists in base; no arm64 port wiring | Future; LinuxKPI Wi-Fi possible | Not implemented |
-| 21 | Bluetooth | hci_bcm (upstream) | none | Future | Not implemented |
-| 22 | GPU (AGX) | `gpu/drm/asahi` (Rust, DRM) | none usable on arm64 (DRM ports amd64-only) | Future; see `GPU_ROADMAP.md` | Future |
-| 23 | Audio / speakers / mic / camera | ASoC Apple codecs | none | Future | Not implemented |
+| 17 | PMGR power states / reset, cpufreq / cpuidle | `pmdomain/apple/pmgr-pwrstate.c` (dual GPL-2.0-only/MIT); `cpufreq/apple-soc-cpufreq.c`; `soc/apple/apple-pmgr-misc.c` (t6000/t6020 only) | none (no PMGR/cpufreq on Apple) | Native `apple_pmgr` pwrstate + `hwreset` module in `drivers/soc/apple_pmgr/` (reused under MIT with attribution); `apple-pmgr-misc.c` not applicable to M1 and not ported; cpufreq/cpuidle not implemented | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 18 | SART DMA address filter | `soc/apple/sart.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_sart` module in `drivers/soc/apple_sart/` (reused under MIT with attribution) | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 19 | ASC / T8015 / M3 mailbox | `soc/apple/mailbox.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_mailbox` module in `drivers/soc/apple_mailbox/` (reused under MIT with attribution) | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 20 | RTKit coprocessor IPC core | `soc/apple/rtkit.c`, `rtkit-crashlog.c`, `rtkit-helper.c`, `rtkit-internal.h` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_rtkit` module in `drivers/soc/apple_rtkit/` (reused under MIT with attribution); `rtkit-helper` + consumers not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 21 | Ethernet (Mac mini/iMac only) | `stmmac` glue | `bge` mentioned in `std.apple` | Not applicable to MacBook Air; out of scope | Not researched |
+| 22 | Wi-Fi (Broadcom) | brcmfmac (upstream) | LinuxKPI `linuxkpi_wlan` exists in base; no arm64 port wiring | Future; LinuxKPI Wi-Fi possible | Not implemented |
+| 23 | Bluetooth | hci_bcm (upstream) | none | Future | Not implemented |
+| 24 | GPU (AGX) | `gpu/drm/asahi` (Rust, DRM) | none usable on arm64 (DRM ports amd64-only) | Future; see `GPU_ROADMAP.md` | Future |
+| 25 | Audio / speakers / mic / camera | ASoC Apple codecs | none | Future | Not implemented |
 
 Legend: "In upstream" means the code exists in FreeBSD 15.2 source and
 compiles in `GENERIC`; it has **not** been tested on physical Apple hardware
@@ -283,13 +285,105 @@ by this project.
   `cpufreq/apple-soc-cpufreq.c`): power gating for PCIe, DCP, ANS, USB, etc.
   Without PMGR power-domain control, many blocks will not come out of reset or
   will fault on access. This is a critical dependency for PCIe/USB/DCP/ANS.
+  * **PMGR power states/reset (2026-12-31)**: `drivers/soc/apple_pmgr/
+    apple_pmgr.c` + `apple_pmgr.h` — out-of-tree FreeBSD kernel module ported
+    from Asahi `drivers/pmdomain/apple/pmgr-pwrstate.c` under its MIT option
+    (BSD-2-Clause project header + MIT notice retained). Implements the PMGR
+    32-bit pwrstate register layout and policy: active/clock-gated/power-gated
+    targets, `AUTO_ENABLE`, `PS_MIN` (`apple,min-state`),
+    force-disable/force-reset pre-actions on power-off, active auto-PM enable,
+    always-on attach handling, externally-clocked active tolerance and
+    100 x 1 us polling via `DELAY(1)`. Each domain node is registered as a
+    FreeBSD `hwreset(4)` OFW provider (`#reset-cells = <0>`, id 0) for
+    consumers using `resets = <&ps_...>`; the module also exports per-domain,
+    phandle and consumer (`power-domains`) helpers in `apple_pmgr.h`.
+    FreeBSD adaptations: no Linux `genpd` (no refcounting, no automatic
+    power-off, no device links); PMGR registers are accessed through the
+    parent `struct syscon` obtained from the parent `simple-mfd` node with the
+    child `reg` offset, avoiding the FreeBSD 15.2 `simple_mfd` child
+    resource-list quirk; pwrstate nodes in the target `t8103-j313` DTB
+    declare up to four parent domains (74 of 140 nodes have `power-domains`;
+    31 always-on, 3 force-disable, 2 force-reset, 6 externally-clocked, 2
+    min-state), and all parents (up to 8) are resolved at power-on through
+    the OFW xref and powered on recursively before the child (parent lookup
+    returns `ENODEV` if the parent is not attached yet; no deferred attach);
+    per-domain spin mutex + positive errno; reset operations use the same
+    quirk-free syscon path. `drivers/soc/apple/apple-pmgr-misc.c` was **not**
+    ported: its compatibles are only `apple,t6000-pmgr-misc` /
+    `apple,t6020-pmgr-misc` (not T8103) and it sets `MODULE_LICENSE("GPL")`
+    despite the dual-licensed source header. No other module is wired to
+    `apple_pmgr` yet (SART/mailbox/RTKit and future PCIe/USB/DCP/ANS
+    consumers must call the helpers). Built and `kldload`/`kldunload`-tested
+    alongside the other `drivers/soc/` modules in QEMU `virt` (T23,
+    `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). Status: **Compiles;
+    Tested in VM (module load/unload only)** — QEMU `virt` has no Apple PMGR
+    `simple-mfd` node, so probe/attach, syscon register access, power-state
+    transitions, parent recursion and the `hwreset` provider have never
+    executed; no hardware testing. cpufreq/cpuidle are still not implemented.
 * **RTKit / SART** (`drivers/soc/apple/rtkit.c`, `sart.c`,
   `GPL-2.0-only OR MIT` — dual licensed, can be reused under MIT terms with
   attribution): RTKit is the coprocessor management protocol over ASC
   mailboxes used by ANS2, DCP, ACIO (Thunderbolt), SMC? (SMC has its own
   mailbox protocol), SEP. SART remaps DMA for ANS2. Native FreeBSD
   implementation is a foundational Milestone 3 item.
-* **Status**: Not implemented.
+  * **SART (2026-12-31)**: `drivers/soc/apple_sart/apple_sart.c` +
+    `apple_sart.h` — out-of-tree FreeBSD kernel module ported from Asahi
+    `sart.c` under its MIT option (attribution retained; project header
+    BSD-2-Clause). Supports SART v0/v2/v3 register layouts
+    (`apple,t8015-sart`, `apple,t8103-sart`, `apple,t6000-sart`), preserves
+    bootloader-protected entries, clears consumer entries on shutdown, and
+    exports `apple_sart_add_allowed_region`,
+    `apple_sart_remove_allowed_region` and `apple_sart_from_phandle`.
+    Built against the FreeBSD 15.2 build VM sources and `kldload`/
+    `kldunload`-tested in QEMU `virt` (T19, log
+    `tests/logs/driver-sart-vm-build-2026-12-31.log` and combined T20 log
+    `tests/logs/drivers-vm-build-2026-12-31.log`). Status: **Compiles;
+    Tested in VM (module load/unload only)** — QEMU `virt` has no SART node,
+    so probe/attach/register access never ran; no hardware testing. It has
+    no PMGR/power-domain handling yet (on T8103 the SART is in `ps_ans2`),
+    so it must not be enabled before the power domain is up.
+  * **ASC / T8015 / M3 mailbox (2026-12-31)**: `drivers/soc/apple_mailbox/
+    apple_mailbox.c` + `apple_mailbox.h` — out-of-tree FreeBSD kernel
+    module ported from Asahi `mailbox.c` under its MIT option. Implements
+    the ASC/T8015/M3 register maps, A2I/I2A FIFO protocol (96-bit messages),
+    `recv-not-empty` IRQ draining, receive callback registration, and a
+    500 ms polled TX FIFO wait. FreeBSD adaptations: no runtime PM/device
+    links (consumer must bring up its PMGR power domain first); only
+    `recv-not-empty` is requested (TX `send-empty` level IRQ is avoided by
+    polling because FreeBSD has no public per-IRQ disable/enable API); RX
+    callback runs in ithread/poll context with the receive spin mutex
+    released after a bounded (8-message) FIFO batch, so consumers may queue
+    taskqueue work; start/stop are not yet serialized. Built and
+    `kldload`/`kldunload`-tested alongside SART in QEMU `virt` (T20 and T22,
+    `tests/logs/drivers-vm-build-2026-12-31.log`,
+    `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`). Status: **Compiles;
+    Tested in VM (module load/unload only)** — no mailbox DT node exists in
+    QEMU `virt`, so probe/attach/register/IRQ/FIFO code has never executed;
+    no hardware testing.
+  * **RTKit core (2026-12-31)**: `drivers/soc/apple_rtkit/apple_rtkit.c` +
+    `apple_rtkit.h` — out-of-tree FreeBSD kernel module ported from Asahi
+    `drivers/soc/apple/rtkit.c`, `rtkit-internal.h` and
+    `rtkit-crashlog.c` under the MIT option (BSD-2-Clause project header +
+    MIT notice retained). Implements RTKit protocol v11-v12 management
+    (HELLO/EPMAP/STARTEP, AP/IOP power states), endpoint bitmap, syslog /
+    OSLOG / ioreport / crashlog handling and crashlog dumping, ordered RX
+    via a single-thread taskqueue with embedded `rx_task` and spin-locked
+    message FIFO, mutex/condvar completions with 1000 ms timeout, and the
+    `apple_rtkit_ops` callbacks (`crashed`, `recv_message`,
+    `recv_message_early`, `shmem_setup`, `shmem_destroy`). FreeBSD
+    adaptations: `shmem_setup` is required (no `dma_alloc_coherent`
+    fallback), `iomem` is a `bus_space` mapping, errors are positive errno,
+    no PMGR/reset handling, and `rtkit-helper` + all consumers (ANS2, DCP,
+    ACIO, SMC) are not ported. Built in the FreeBSD 15.2 VM and
+    `kldload`/`kldunload`-tested in dependency order after `apple_mailbox`
+    in QEMU `virt` (T22, `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).
+    Status: **Compiles; Tested in VM (module load/unload only)** — no RTKit
+    node exists in QEMU `virt`, so management messages, completions,
+    buffer requests, endpoints, syslog/crashlog and crash paths have never
+    executed; no hardware testing.
+* **Status**: SART, mailbox, RTKit core and PMGR pwrstate modules compile +
+  load in VM (no hardware test; PMGR/RTKit semantics unexercised); SMC, SPMI,
+  DART, cpufreq/cpuidle, `rtkit-helper` and all consumers not implemented.
 
 ### 2.14 Networking
 
@@ -322,7 +416,7 @@ amd64) and by some in-tree Wi-Fi/Ethernet drivers.
 | Thunderbolt (`apple.c` + TB core) | Full Linux Thunderbolt/USB4/PCIe tunneling subsystem, RTKit | No | Not feasible now |
 | SPI + SPI-HID | spidev/spi core, HID core, HID-over-SPI | No | Native port on spibus/hidbus |
 | DCP | DRM/KMS, RTKit, backlight, iomfb | DRM not in base; ports DRM amd64-only | Not via LinuxKPI for TTY; simplefb handoff |
-| SMC/SPMI/PMGR | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk | Mostly absent; drivers are small | Native port (dual-licensed options) |
+| SMC/SPMI/PMGR | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk | Mostly absent; drivers are small | Native ports; PMGR pwrstate ported via MIT option (no genpd); SMC/SPMI remain |
 | AGX GPU | DRM/GEM/scheduler/fence/ioctl + **Rust** kernel + firmware | DRM not on arm64; no kernel Rust in FreeBSD | See GPU_ROADMAP (long-term) |
 | Wi-Fi (brcmfmac) | cfg80211/mac80211 + firmware | `linuxkpi_wlan` exists in base (used for iwlwifi/mt76?) | Deferred; needs PCIe |
 

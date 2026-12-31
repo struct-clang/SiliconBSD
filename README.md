@@ -34,7 +34,12 @@ firmware chain.
 > `j313` variant with `boot.bin` is assembled on the host but not booted or
 > installed. **The m1n1/U-Boot boot chain has not been booted in a VM or on
 > physical hardware, and nothing has been tested on physical Apple Silicon
-> hardware.** No Apple-specific driver has been written yet; no installable
+> hardware.** The first native Apple SoC kernel modules (`apple_sart` SART
+> DMA filter, `apple_mailbox` ASC/M3 coprocessor mailbox, `apple_rtkit`
+> RTKit IPC core and `apple_pmgr` PMGR power-state/reset controller) have
+> been ported and compile/`kldload` in the FreeBSD VM (`make vm-drivers`,
+> QEMU `virt`, no matching FDT nodes present); they have not probed or
+> accessed Apple hardware and are not part of `GENERIC`. No installable
 > image exists yet.
 
 ---
@@ -56,15 +61,19 @@ per-hardware matrix):
 | Reproducible FreeBSD 15.2 arm64 build environment | Tested in VM | `scripts/fetch-release.sh`, `scripts/freebsd_vm_build.py` |
 | Unmodified FreeBSD 15.2 arm64 kernel build | Tested in VM | `make buildkernel KERNCONF=GENERIC` PASS, 386 s make time; `tests/logs/` |
 | Unmodified FreeBSD 15.2 arm64 world build | Tested in VM | clean `make buildworld` PASS, 5527 s; `tests/logs/freebsd-15.2-build-logs-summary.txt` |
-| Bootable VM image of locally built kernel/world | Tested in VM | installed into build VM, rebooted; kernel SHA-256 verified; `make vm-test` PASS |
+| Bootable VM image of locally built kernel/world | Tested in VM | build VM reboot verifies kernel hash; `make clean-image` exports clean sparse qcow2 + raw baselines (`CLEAN_OK`, no `/usr/src`/`/usr/obj`); both snapshot-boot tested (`tests/logs/vm-clean-*`) |
 | FreeBSD `loader.efi` → kernel FDT attach path | Tested in VM | `make vm-fdt`: QEMU virt `-dtb` + `acpi=off`; `ofwbus`/`simplebus`/GICv3/PL011/OFW-PCI attach; `tests/logs/vm-fdt-15.2.log` |
 | FDT console override for rewritten `stdout-path` | Tested in VM | `make vm-fdt-console`: QEMU virt rewritten DTB + `hw.fdt.console`; `tests/logs/vm-fdt-console-15.2.log`, negative control logged |
 | RAM-root bring-up ESP image + static init + rescue shell | Tested in VM | `make native-image` builds `root.img` + ESP; `make vm-bringup` boots under QEMU virt FDT (`acpi=off`): loader → locally built kernel → `/dev/md0` read-only root → `SILICONBSD_BRINGUP_READY` → `/rescue/sh`; `tests/logs/vm-bringup-15.2.log` |
 | `vt(4)`/simplefb text console attach (synthetic framebuffer DT) | Tested in VM | `make vm-simplefb`: QEMU virt DTB with synthetic `/chosen/framebuffer@70000000` + reserved-memory `no-map`; `VT(simplefb): resolution 1280x800`, `/dev/ttyv0`, PL011 console, no ACPI; `tests/logs/vm-simplefb-15.2.log`. Synthetic DT only, not an Apple display |
 | Apple `j313` ESP variant with `/m1n1/boot.bin` | In development | Host-side artifact only (`build/native-bringup/esp-apple-j313.img`, hash in `tests/logs/native-bringup-manifest.txt`); not booted in a VM or on hardware, not installed |
-| Apple boot chain (m1n1 + Asahi U-Boot + `loader.efi`) | In development | m1n1, 51 Apple DTBs and GNU-ld Asahi U-Boot built; `boot.bin` assembled + statically validated (`make check-boot`, m1n1 scanner emulation + ESP/GPT/FAT checks); QEMU-virt FDT handoff tested; Apple boot chain not booted |
+| Apple boot chain (m1n1 + Asahi U-Boot + `loader.efi`) | In development | m1n1, 51 Apple DTBs and GNU-ld Asahi U-Boot built; `boot.bin` assembled + statically validated (`make check-boot`, m1n1 scanner emulation + ESP/GPT/FAT checks); post-m1n1/U-Boot DT fixups simulated on host (`make simulate-dtb`, synthetic values); QEMU-virt FDT handoff tested; Apple boot chain not booted |
 | AIC, UART, watchdog, GPIO (upstream FreeBSD 15.2) | Compiles | In `GENERIC` via `std.apple`; never tested on M1 hardware |
-| RTKit / SART / PMGR / DART | Not implemented | Foundational SiliconBSD drivers |
+| SART DMA address filter (`apple_sart`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_sart/` (MIT option of Asahi `sart.c`); `make vm-drivers` builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/driver-sart-vm-build-2026-12-31.log`, T19; combined T20 log); no probe/MMIO, not wired to `apple_pmgr`, not hardware-tested |
+| ASC/M3 mailbox (`apple_mailbox`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_mailbox/` (MIT option of Asahi `mailbox.c`); `make vm-drivers` builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-2026-12-31.log` T20; reworked log `drivers-vm-build-rtkit-2026-12-31.log` T22); no probe/MMIO/IRQ/FIFO, no runtime PM, not hardware-tested |
+| RTKit IPC core (`apple_rtkit`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_rtkit/` (MIT option of Asahi `rtkit.c`, `rtkit-crashlog.c`); protocol v11-v12, endpoints, power states, syslog/OSLOG/crashlog, taskqueue RX, cv completions; builds + `kldload`/`kldunload`s after mailbox in QEMU `virt` (`tests/logs/drivers-vm-build-rtkit-2026-12-31.log`, T22; combined T23); no protocol/shmem/crash test, no integrated PMGR, `rtkit-helper`/consumers missing, not hardware-tested |
+| PMGR power states / reset (`apple_pmgr`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_pmgr/` (MIT option of Asahi `pmgr-pwrstate.c`); pwrstate on/off/status, auto-PM, min-state, force-disable/reset, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider, phandle/consumer helpers; builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-pmgr-2026-12-31.log`, T23); no PMGR node in VM so probe/register/power/reset unexecuted, no consumer wired, `apple-pmgr-misc.c` not applicable/not ported, not hardware-tested |
+| DART / `rtkit-helper` / PMGR consumers | Not implemented | Foundational SiliconBSD drivers and integration |
 | Internal storage (Apple ANS2 NVMe) | Not implemented | Native driver required |
 | PCIe host bridge | Not implemented | Native driver required |
 | USB3 (DWC3 + ATC PHY) | Not implemented | Native glue + PHY driver required |
@@ -136,6 +145,8 @@ in `tests/logs/`.
 | [`docs/TESTING.md`](docs/TESTING.md) | Test strategy, VM tests, logs, physical hardware policy |
 | [`docs/HARDWARE_SUPPORT.md`](docs/HARDWARE_SUPPORT.md) | Hardware support matrix with the project status vocabulary |
 | [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Current VM usage and future MacBook Air M1 installation design |
+| [`docs/RECOVERY.md`](docs/RECOVERY.md) | Approval-gated recovery plan: protected partitions, macOS/recoveryOS/1TR/DFU paths, failure decision tree (draft, not executed) |
+| [`docs/SERIAL_CAPTURE.md`](docs/SERIAL_CAPTURE.md) | Serial capture plan: m1n1 proxy virtual UART, physical Apple debug UART, QEMU PL011 baseline, approved-test procedure |
 | [`docs/UPSTREAM.md`](docs/UPSTREAM.md) | Pinned upstream revisions, licenses, host tooling |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | Change history |
 

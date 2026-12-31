@@ -1,0 +1,82 @@
+# SiliconBSD drivers/soc VM compile/load test
+# generated_utc: 2026-12-31T09:52:34Z
+# source_archive_sha256: d6d1f2a93fd5fc638451203c9f62d1e89a55d8912af1dd7703436a13b01d56d7
+# scope: compile + kldload/kldunload in QEMU virt only; no Apple hardware I/O is exercised
+[vm] FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE GENERIC arm64
+[vm] 15.2-RELEASE
+[vm] SRC_OBJ_OK
+[clean] root@freebsd:~ # 
+[vm] root@freebsd:~ # 
+[sha256] d6d1f2a93fd5fc638451203c9f62d1e89a55d8912af1dd7703436a13b01d56d7
+[vm] total 16
+[vm] -rw-r--r--  1 501  staff  353 Dec 31 09:49 Makefile
+[vm] -rw-r--r--  1 501  staff 1437 Dec 31 09:43 README.md
+[vm] drwxr-xr-x  2 root wheel  512 Dec 31 09:52 apple_mailbox
+[vm] drwxr-xr-x  2 root wheel  512 Dec 31 09:52 apple_sart
+[build] ===> apple_sart (clean)
+[build] rm -f export_syms machine apple_sart.ko apple_sart.kld apple_sart.o device_if.h bus_if.h ofw_bus_if.h
+[build] ===> apple_mailbox (clean)
+[build] rm -f export_syms machine apple_mailbox.ko apple_mailbox.kld apple_mailbox.o device_if.h bus_if.h ofw_bus_if.h
+[build] ===> apple_sart (all)
+[build] machine -> /usr/src/sys/arm64/include
+[build] awk -f /usr/src/sys/tools/makeobjops.awk /usr/src/sys/kern/device_if.m -h
+[build] awk -f /usr/src/sys/tools/makeobjops.awk /usr/src/sys/kern/bus_if.m -h
+[build] awk -f /usr/src/sys/tools/makeobjops.awk /usr/src/sys/dev/ofw/ofw_bus_if.m -h
+[build] Warning: Object directory not changed from original /root/drivers-soc/apple_sart
+[build] cc  -O2 -pipe  -fno-strict-aliasing -Werror -D_KERNEL -DKLD_MODULE -nostdinc   -DHAVE_KERNEL_OPTION_HEADERS -include /usr/obj/usr/src/arm64.aarch64/sys/GENERIC/opt_global.h -I. -I/usr/src/sys -I/usr/src/sys/contrib/ck/include -fno-common  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fPIC -ffile-prefix-map=/usr/src/sys=/usr/src/sys -ffile-prefix-map=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC -ffile-prefix-map=/root/drivers-soc/apple_sart=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC/modules/usr/src/sys/modules/apple_sart -fdebug-prefix-map=./machine=/usr/src/sys/arm64/include -I/usr/obj/usr/src/arm64.aarch64/sys/GENERIC    -MD  -MF.depend.apple_sart.o -MTapple_sart.o -mgeneral-regs-only -ffixed-x18 -mbranch-protection=standard -mno-outline-atomics -ffreestanding -fwrapv -fstack-protector-strong  -Wall -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -Wcast-qual -Wundef -Wno-pointer-sign -D__printf__=__freebsd_kprintf__ -Wmissing-include-dirs -fdiagnostics-show-option -Wno-unknown-pragmas -Wswitch -Wno-error=tautological-compare -Wno-error=empty-body -Wno-error=parentheses-equality -Wno-error=unused-function -Wno-error=pointer-sign -Wno-error=shift-negative-value -Wno-address-of-packed-member -Wno-format-zero-length     -std=gnu17 -c apple_sart.c -o apple_sart.o
+[build] ld -m aarch64elf -warn-common --build-id=sha1 --no-relax -zbti-report=error  -r  -o apple_sart.kld apple_sart.o 
+[build] :> export_syms
+[build] awk -f /usr/src/sys/conf/kmod_syms.awk apple_sart.kld  export_syms | xargs -J % objcopy % apple_sart.kld
+[build] ld -m aarch64elf -Bshareable -znotext -znorelro -warn-common --build-id=sha1 --no-relax -zbti-report=error  -o apple_sart.ko apple_sart.kld
+[build] objcopy --strip-debug apple_sart.ko
+[build] ===> apple_mailbox (all)
+[build] machine -> /usr/src/sys/arm64/include
+[build] awk -f /usr/src/sys/tools/makeobjops.awk /usr/src/sys/kern/device_if.m -h
+[build] awk -f /usr/src/sys/tools/makeobjops.awk /usr/src/sys/kern/bus_if.m -h
+[build] awk -f /usr/src/sys/tools/makeobjops.awk /usr/src/sys/dev/ofw/ofw_bus_if.m -h
+[build] Warning: Object directory not changed from original /root/drivers-soc/apple_mailbox
+[build] cc  -O2 -pipe  -fno-strict-aliasing -Werror -D_KERNEL -DKLD_MODULE -nostdinc   -DHAVE_KERNEL_OPTION_HEADERS -include /usr/obj/usr/src/arm64.aarch64/sys/GENERIC/opt_global.h -I. -I/usr/src/sys -I/usr/src/sys/contrib/ck/include -fno-common  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fPIC -ffile-prefix-map=/usr/src/sys=/usr/src/sys -ffile-prefix-map=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC -ffile-prefix-map=/root/drivers-soc/apple_mailbox=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC/modules/usr/src/sys/modules/apple_mailbox -fdebug-prefix-map=./machine=/usr/src/sys/arm64/include -I/usr/obj/usr/src/arm64.aarch64/sys/GENERIC    -MD  -MF.depend.apple_mailbox.o -MTapple_mailbox.o -mgeneral-regs-only -ffixed-x18 -mbranch-protection=standard -mno-outline-atomics -ffreestanding -fwrapv -fstack-protector-strong  -Wall -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -Wcast-qual -Wundef -Wno-pointer-sign -D__printf__=__freebsd_kprintf__ -Wmissing-include-dirs -fdiagnostics-show-option -Wno-unknown-pragmas -Wswitch -Wno-error=tautological-compare -Wno-error=empty-body -Wno-error=parentheses-equality -Wno-error=unused-function -Wno-error=pointer-sign -Wno-error=shift-negative-value -Wno-address-of-packed-member -Wno-format-zero-length     -std=gnu17 -c apple_mailbox.c -o apple_mailbox.o
+[build] ld -m aarch64elf -warn-common --build-id=sha1 --no-relax -zbti-report=error  -r  -o apple_mailbox.kld apple_mailbox.o 
+[build] :> export_syms
+[build] awk -f /usr/src/sys/conf/kmod_syms.awk apple_mailbox.kld  export_syms | xargs -J % objcopy % apple_mailbox.kld
+[build] ld -m aarch64elf -Bshareable -znotext -znorelro -warn-common --build-id=sha1 --no-relax -zbti-report=error  -o apple_mailbox.ko apple_mailbox.kld
+[build] objcopy --strip-debug apple_mailbox.ko
+[build] BUILD_RC=0
+[artifact] -rwxr-xr-x  1 root wheel 14392 Dec 31 09:52 /root/drivers-soc/apple_sart/apple_sart.ko
+[artifact] SHA256 (/root/drivers-soc/apple_sart/apple_sart.ko) = 17a65c735eba7664f270abfaf66f6fd544ea30cfa2f128fbd0c7c2f3ba16ec8a
+[kldload] Loaded /root/drivers-soc/apple_sart/apple_sart.ko, id=2
+[kldload] KLDLOAD_RC=0
+[kldstat]                 502 simplebus/apple_wdog
+[kldstat]                 501 simplebus/apple_pinctrl
+[kldstat]  2    1 0xffff0000a5e00000    23000 apple_sart.ko (/root/drivers-soc/apple_sart/apple_sart.ko)
+[kldstat]                 644 simplebus/apple_sart
+[kldunload] Unloading apple_sart.ko, id=2
+[kldunload] KLDUNLOAD_RC=0
+[unload-check] UNLOADED
+[upload] root@freebsd:~/drivers-soc # 
+host apple_sart.ko bytes=14392 sha256=17a65c735eba7664f270abfaf66f6fd544ea30cfa2f128fbd0c7c2f3ba16ec8a
+[dmesg] Release APs...done
+[dmesg] TCP_ratelimit: Is now initialized
+[dmesg] Trying to mount root from ufs:/dev/gpt/rootfs [rw,noatime]...
+[dmesg] lo0: link state changed to UP
+[dmesg] vtnet0: link state changed to UP
+[artifact] -rwxr-xr-x  1 root wheel 15040 Dec 31 09:52 /root/drivers-soc/apple_mailbox/apple_mailbox.ko
+[artifact] SHA256 (/root/drivers-soc/apple_mailbox/apple_mailbox.ko) = 102f102667998bea9079951e5375a870171530e6b5839b2e575a97e10a8a5b7c
+[kldload] Loaded /root/drivers-soc/apple_mailbox/apple_mailbox.ko, id=2
+[kldload] KLDLOAD_RC=0
+[kldstat]                 502 simplebus/apple_wdog
+[kldstat]                 501 simplebus/apple_pinctrl
+[kldstat]  2    1 0xffff0000a5e00000    23000 apple_mailbox.ko (/root/drivers-soc/apple_mailbox/apple_mailbox.ko)
+[kldstat]                 645 simplebus/apple_mailbox
+[kldunload] Unloading apple_mailbox.ko, id=2
+[kldunload] KLDUNLOAD_RC=0
+[unload-check] UNLOADED
+[upload] root@freebsd:~/drivers-soc # 
+host apple_mailbox.ko bytes=15040 sha256=102f102667998bea9079951e5375a870171530e6b5839b2e575a97e10a8a5b7c
+[dmesg] Release APs...done
+[dmesg] TCP_ratelimit: Is now initialized
+[dmesg] Trying to mount root from ufs:/dev/gpt/rootfs [rw,noatime]...
+[dmesg] lo0: link state changed to UP
+[dmesg] vtnet0: link state changed to UP
+RESULT: PASS (compiled and kldload/kldunload in QEMU virt; not hardware-tested)
+poweroff_clean: True

@@ -117,7 +117,9 @@ build/
 │   ├── CHECKSUM.SHA256
 │   ├── FreeBSD-15.2-RELEASE-arm64-aarch64-ufs.qcow2.xz
 │   ├── freebsd-15.2-base.qcow2          pristine decompressed image
-│   └── siliconbsd-build-15.2.qcow2      40 GiB build disk (mutated by builds)
+│   ├── siliconbsd-build-15.2.qcow2      40 GiB build disk (mutated by builds)
+│   ├── siliconbsd-15.2-clean.qcow2      clean baseline (sparse, ~2.7 GiB)
+│   └── siliconbsd-15.2-clean.raw        clean baseline raw (sparse 40 GiB, ~3 GiB physical)
 └── freebsd/release-15.2/
     ├── CHECKSUM.SHA256, MANIFEST, src.txz
     └── usr/src/                          extracted source tree (host mirror)
@@ -205,6 +207,32 @@ complete 11 MB / 74 MB / 4.5 MB build logs live in git-ignored
 `build/vm/raw-logs/` with sizes/SHA-256 summarized in
 `tests/logs/freebsd-15.2-build-logs-summary.txt`.
 
+### 5.5 Clean VM baseline image (`make clean-image`)
+
+The build disk still holds `/usr/src` (1.7 GiB), `/usr/obj` (10 GiB) and
+build logs, so `scripts/build_vm_image.py` creates a clean, standalone
+baseline in a disposable overlay (the build disk itself is not modified):
+
+1. Boot overlay, remove `/usr/src`, `/usr/obj`, `/root/*.log`/`.rc`,
+   `/root/src.txz`, shell history, package cache and temp files, then fill
+   the remaining space with zeros so deleted source/object blocks are not
+   copied.
+2. Power off cleanly and `qemu-img convert` the overlay to both a sparse
+   `build/vm/siliconbsd-15.2-clean.qcow2` and a sparse raw
+   `build/vm/siliconbsd-15.2-clean.raw` (40 GiB virtual, ~2.7 GiB / ~3 GiB
+   physical on this host).
+3. Record sizes and SHA-256 in `tests/logs/vm-clean-manifest.txt`; the
+   cleanup session is `tests/logs/vm-clean-image-2026-12-31.log`.
+
+`make vm-clean-test` (`scripts/vm_clean_test.py`) boots both images with
+`-snapshot` and verifies kernel SHA-256
+`402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3`,
+absence of `/usr/src` and `/usr/obj`, and clean `/root` contents
+(`tests/logs/vm-clean-qcow2-15.2.log`, `vm-clean-raw-15.2.log`). The
+pkgbase database is stale after `make installworld`; do not use `pkg(8)` to
+manage this baseline. This is a VM test/development image, not a SiliconBSD
+Base installer or an Apple Silicon boot artifact.
+
 ---
 
 ## 6. Reproducing the build manually (without the Python orchestrator)
@@ -256,9 +284,12 @@ make upstream          # pinned m1n1/U-Boot/Asahi Linux/docs checkouts
 make m1n1              # host: scripts/build-m1n1.sh -> build/boot-assets/m1n1.bin
 make dtb               # host: scripts/build-dtb.sh t8103-j313 (Asahi DTS)
 make dtbs              # host: scripts/build-dtb-all.sh -> build/dt/apple/*.dtb
+make simulate-dtb      # host: simulated m1n1 + U-Boot DT fixups -> build/dt/apple-sim/
 make uboot-vm          # FreeBSD VM: scripts/uboot_vm_build.py (12 GiB disk, GNU ld)
 make boot-bin          # host: scripts/build-boot-bin.sh -> build/boot-assets/boot.bin
 make check-boot        # host: static validation of boot.bin + both ESP images
+make clean-image       # host+VM: clean qcow2 + raw VM baseline from build disk
+make vm-clean-test     # host+VM: snapshot boot-test clean qcow2 and raw
 ```
 
 Measured results:
@@ -329,6 +360,16 @@ Notes:
   scanner emulation + DTB selection for target J313, GPT/CRC/FAT32 checks
   and `loader.conf` checks on both ESP images); log:
   `tests/logs/boot-chain-static-2026-12-31.log`.
+* `scripts/simulate_apple_dtb.py` / `make simulate-dtb` applies host-side
+  models of m1n1 `dt_set_memory`, `dt_set_fb` and CPU `cpu-release-addr`
+  fixups to `build/dt/apple/t8103-j313.dtb`, recompiles the result under
+  `build/dt/apple-sim/`, and validates it with `check-apple-dtb.sh --stage
+  ready`; a second variant models U-Boot `ft_board_setup()` rewriting
+  `/chosen/stdout-path` to `/chosen/framebuffer` and is expected to fail the
+  `ready` check (`hw.fdt.console` is the mitigation). Values (8 GiB-class
+  memory range, 2560x1600 framebuffer, CPU release table) are synthetic, and
+  the script never executes m1n1 or U-Boot — it only exercises the
+  validator against modelled fixups, not real firmware output or hardware.
 
 ### 7.1 RAM-root bring-up ESP image (host-side, QEMU-validated)
 
@@ -377,6 +418,71 @@ Requirements: the base and build qcow2 images from Milestone 1 plus
 Homebrew `mtools`. `make native-image` takes a few minutes (two VM boots and
 a ~33 MB guest→host upload). The generated `root.img` hash changes with
 in-image timestamps; the workflow is reproducible, not bit-identical.
+
+### 7.2 Out-of-tree Apple SoC modules (`drivers/soc/`, `make vm-drivers`)
+
+Native Apple Silicon kernel modules live under `Project/drivers/soc/` and
+are built out-of-tree against the FreeBSD 15.2 source and `GENERIC` object
+tree already present in `build/vm/siliconbsd-build-15.2.qcow2`:
+
+```sh
+cd Project
+caffeinate -dimsu make vm-drivers
+```
+
+`scripts/build_drivers_vm.py` packs `drivers/soc/` recursively (Makefiles,
+headers, sources) into a tarball, starts a local HTTP server, boots the build
+VM with QEMU `-snapshot` (the disk is never modified), logs in over serial,
+fetches and checksum-verifies the tarball, runs `make SYSDIR=/usr/src/sys
+KERNBUILDDIR=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC` (the top-level
+`drivers/soc/Makefile` recursively builds each module) with the kernel's
+`-Werror` flags, then `kldload`/`kldstat`/`kldunload` each module. Each built
+`.ko` is uploaded to `build/drivers-out/` and the transcript is written to
+`tests/logs/drivers-vm-build-<UTC date>.log`.
+
+Current modules:
+
+* `apple_sart` (`drivers/soc/apple_sart/`): SART DMA address filter for
+  `apple,t8015-sart`, `apple,t8103-sart`, `apple,t6000-sart`; ported from
+  Asahi `drivers/soc/apple/sart.c` under its MIT license option.
+* `apple_mailbox` (`drivers/soc/apple_mailbox/`): ASC/T8015/M3 coprocessor
+  mailbox (`apple,asc-mailbox-v4`, `apple,t8015-asc-mailbox`,
+  `apple,m3-mailbox-v2`); ported from Asahi `drivers/soc/apple/mailbox.c`
+  under its MIT license option. FreeBSD port differences: no runtime PM
+  (consumer must enable the PMGR power domain first), only the
+  `recv-not-empty` IRQ is requested, RX callbacks run after the receive spin
+  lock is released (bounded 8-message batches), and TX FIFO readiness is
+  polled with a 500 ms timeout instead of using the level-triggered
+  `send-empty` IRQ.
+* `apple_rtkit` (`drivers/soc/apple_rtkit/`): RTKit coprocessor IPC core
+  over `apple_mailbox` (protocol v11-v12 management, endpoints, power
+  states, syslog/OSLOG/ioreport/crashlog, ordered RX taskqueue, completions);
+  ported from Asahi `drivers/soc/apple/rtkit.c`, `rtkit-internal.h` and
+  `rtkit-crashlog.c` under the MIT option.  `MODULE_DEPEND` makes
+  `kldload apple_rtkit` pull in `apple_mailbox`; the test harness loads
+  modules in dependency order and unloads them in reverse.  Consumer
+  `shmem_setup` is mandatory (no DMA-coherent fallback); `rtkit-helper` and
+  all consumers are not ported.
+* `apple_pmgr` (`drivers/soc/apple_pmgr/`): PMGR power-state and reset
+  controller for `apple,t8103-pmgr-pwrstate` / `apple,pmgr-pwrstate` nodes
+  inside the parent PMGR `simple-mfd`/`syscon` block; ported from Asahi
+  `drivers/pmdomain/apple/pmgr-pwrstate.c` under the MIT option.  Implements
+  pwrstate on/off/status, auto-PM, `apple,min-state`, force-disable/reset,
+  always-on, externally-clocked, multi-parent `power-domains` recursion,
+  OFW `hwreset` provider and phandle/consumer helpers; no Linux `genpd`, no
+  refcounting, no consumer integration yet.  `apple-pmgr-misc.c` is not
+  applicable to M1 and not ported.
+* `apple_pmgr` now exists but no other module is wired to its power helpers,
+  and all four modules have only been compile/load-tested in QEMU `virt`,
+  which has no matching FDT nodes: probe/attach/MMIO/IRQ/FIFO behavior,
+  RTKit protocol/shmem paths, PMGR syscon/power/reset transitions and all
+  hardware behavior remain untested.  Latest transcript:
+  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log` (T23).
+
+This is **not** part of `GENERIC` yet; loading the module on an Apple machine
+would only register the driver (it will not match a node in QEMU `virt`).
+Do not install or load these modules on Apple hardware without an approved
+test plan (`docs/RECOVERY.md`, `docs/TESTING.md` §6).
 
 ## 8. Upstream reference checkouts
 

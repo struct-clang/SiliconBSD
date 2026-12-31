@@ -1,0 +1,79 @@
+# SiliconBSD Apple j313 DTB post-m1n1/U-Boot simulation
+# scope: host-side DT transform + static validation only; no hardware, no execution of m1n1/U-Boot
+input_dtb: /Users/unsign3d/SiliconBSD/Project/build/dt/apple/t8103-j313.dtb
+input_sha256: 75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+simulated_memory: base=0x800000000 size=0x1f0000000
+simulated_framebuffer: base=0x900000000 2560x1600 stride=10240 format=x8r8g8b8
+simulated_cpu_release_base: 0x9e0000000 (per-CPU entry stride 0x40, target offset 0x10)
+
+output_dtb: /Users/unsign3d/SiliconBSD/Project/build/dt/apple-sim/t8103-j313-post-m1n1.dtb
+output_sha256: e321a5c59c32ef904d5e3aab571364e1d2d5227f313ec5e693f2ab34cb7ff1e7
+output_size: 70120 bytes
+
+--- check-apple-dtb.sh --stage ready t8103-j313-post-m1n1.dtb (rc=0, expected PASS) ---
+DTB:   /Users/unsign3d/SiliconBSD/Project/build/dt/apple-sim/t8103-j313-post-m1n1.dtb
+stage: ready
+size:  70120 bytes
+sha256: e321a5c59c32ef904d5e3aab571364e1d2d5227f313ec5e693f2ab34cb7ff1e7
+
+root compatible: apple,j313 apple,t8103 apple,arm-platform
+model:           Apple MacBook Air (M1, 2020)
+ok:    compatible contains apple,t8103
+ok:    compatible contains apple,j313
+ok:    serial0 -> /soc/serial@235200000 (apple,s5l-uart, status okay)
+stdout-path:     serial0 -> /soc/serial@235200000
+ok:    /chosen/stdout-path resolves to serial0 (/soc/serial@235200000)
+ok:    simple-framebuffer node: /chosen/framebuffer@900000000 (apple,simple-framebuffer simple-framebuffer)
+ok:    /chosen/framebuffer@900000000 format 'x8r8g8b8' supported by FreeBSD simplefb
+ok:    8 CPU nodes use spin-table with non-zero cpu-release-addr
+ok:    /memory@800000000 reg = 8 0 1 f0000000
+WARN:  /reserved-memory/isp-heap@0 has no-map with zero reg; m1n1 did not fill this reservation (FreeBSD adds an empty exclusion)
+NOTE:  /reserved-memory: FreeBSD only excludes children with 'no-map' + reg from fdt_foreach_reserved_mem(); other reservations rely on the EFI memory map
+ok:    AIC: /soc/interrupt-controller@23b100000 (apple,t8103-aic)
+ok:    pinctrl: /soc/pinctrl@23c100000 (apple,t8103-pinctrl)
+ok:    watchdog: /soc/watchdog@23d2b0000 (apple,t8103-wdt)
+
+PASS (ready): 1 warning(s)
+
+output_dtb: /Users/unsign3d/SiliconBSD/Project/build/dt/apple-sim/t8103-j313-post-m1n1-uboot-rewrite.dtb
+output_sha256: d35cf9d19ad58b506303bbbb0ee41b91962ac7c030857fef6b9912a57009bf9f
+output_size: 70132 bytes
+
+--- check-apple-dtb.sh --stage ready t8103-j313-post-m1n1-uboot-rewrite.dtb (rc=1, expected FAIL) ---
+DTB:   /Users/unsign3d/SiliconBSD/Project/build/dt/apple-sim/t8103-j313-post-m1n1-uboot-rewrite.dtb
+stage: ready
+size:  70132 bytes
+sha256: d35cf9d19ad58b506303bbbb0ee41b91962ac7c030857fef6b9912a57009bf9f
+
+root compatible: apple,j313 apple,t8103 apple,arm-platform
+model:           Apple MacBook Air (M1, 2020)
+ok:    compatible contains apple,t8103
+ok:    compatible contains apple,j313
+ok:    serial0 -> /soc/serial@235200000 (apple,s5l-uart, status okay)
+stdout-path:     /chosen/framebuffer -> /chosen/framebuffer
+ERROR: /chosen/stdout-path points to non-serial /chosen/framebuffer ('apple,simple-framebuffer simple-framebuffer'); FreeBSD uart_cpu_fdt_probe would find no serial console. Restore 'serial0' or set hw.fdt.console="/soc/serial@235200000".
+ok:    simple-framebuffer node: /chosen/framebuffer@900000000 (apple,simple-framebuffer simple-framebuffer)
+ok:    /chosen/framebuffer@900000000 format 'x8r8g8b8' supported by FreeBSD simplefb
+ok:    8 CPU nodes use spin-table with non-zero cpu-release-addr
+ok:    /memory@800000000 reg = 8 0 1 f0000000
+WARN:  /reserved-memory/isp-heap@0 has no-map with zero reg; m1n1 did not fill this reservation (FreeBSD adds an empty exclusion)
+NOTE:  /reserved-memory: FreeBSD only excludes children with 'no-map' + reg from fdt_foreach_reserved_mem(); other reservations rely on the EFI memory map
+ok:    AIC: /soc/interrupt-controller@23b100000 (apple,t8103-aic)
+ok:    pinctrl: /soc/pinctrl@23c100000 (apple,t8103-pinctrl)
+ok:    watchdog: /soc/watchdog@23d2b0000 (apple,t8103-wdt)
+
+FAIL (ready): 1 error(s), 1 warning(s)
+
+# static property assertions
+memory reg: 8 0 1 f0000000
+fb reg: 9 0 0 fa0000
+fb width: a00
+fb height: 640
+fb stride: 2800
+fb format: x8r8g8b8
+cpu0 release: 9 e0000010
+cpu7 release: 9 e00001d0
+uboot stdout: /chosen/framebuffer
+
+RESULT: PASS (simulation only) — post-m1n1 DTB passes ready-stage requirements; U-Boot stdout-path rewrite is caught as non-serial, requiring hw.fdt.console="/soc/serial@235200000" in loader.conf (override tested in QEMU T14).
+NOTE: synthetic memory/framebuffer/CPU-release values; this does not prove real m1n1/U-Boot DT output and is not a hardware test.

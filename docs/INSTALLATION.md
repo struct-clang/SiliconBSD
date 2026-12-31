@@ -204,18 +204,18 @@ requires changing how the Mac boots (m1n1/U-Boot/ESP boot container) and
 must not be attempted without all of the following:
 
 1. **Explicit user approval** for the specific test, after reviewing the
-   exact image hashes and the recovery plan.
+   exact image hashes and the recovery plan (`docs/RECOVERY.md`).
 2. **Recovery readiness:** full macOS backup, known-good macOS bootable
    state, and documented DFU/Apple Configurator restore steps; know how to
-   restore the existing boot payload/startup setting.
+   restore the existing boot payload/startup setting. The protected
+   partitions and approval checklist are in `docs/RECOVERY.md` §2–§4.
 3. **Serial-first observation:** a way to capture output independent of the
-   internal display/keyboard (e.g. m1n1 proxy USB virtual UART or the UART
-   exposed on the DFU port with a supported debug cable; see
-   `third_party/asahi-docs/docs/hw/soc/serial-debug.md` and
-   `third_party/asahi-docs/docs/sw/tethered-boot.md` in the research
-   checkout). The Apple image's
-   `hw.fdt.console="/soc/serial@235200000"` follows the Asahi DTS serial
-   node but has not been observed on hardware.
+   internal display/keyboard; options and current readiness are in
+   `docs/SERIAL_CAPTURE.md` (m1n1 proxy USB virtual UART, physical debug
+   UART via `macvdmtool`/Central Scrutinizer, or QEMU PL011 only as the
+   VM baseline). No capture path has been exercised on hardware yet. The
+   Apple image's `hw.fdt.console="/soc/serial@235200000"` follows the Asahi
+   DTS serial node but has not been observed on hardware.
 4. **Stages:** first capture the m1n1/U-Boot console and post-fixup DT on
    hardware; then attempt `loader.efi` → kernel → RAM-root shell with the
    verified `esp-apple-j313.img`; record the serial transcript and DT dump

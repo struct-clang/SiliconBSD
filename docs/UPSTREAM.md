@@ -54,13 +54,17 @@ Branch heads observed on GitHub on 2026-12-28 (not pinned; for status only):
 | `drivers/hid/spi-hid/spi-hid-apple-core.c`, `spi-hid-apple-of.c` | `GPL-2.0` |
 | `drivers/spi/spi-apple.c` | `GPL-2.0` |
 | `drivers/soc/apple/rtkit.c`, `rtkit-helper.c`, `sart.c`, `mailbox.c` | `GPL-2.0-only OR MIT` |
-| `drivers/clk/clk-apple-nco.c`, `drivers/reset/reset-apple-cio.c`, `drivers/pmdomain/apple/pmgr-pwrstate.c` | dual MIT/GPL (GPL-2.0-only OR MIT) |
+| `drivers/clk/clk-apple-nco.c`, `drivers/reset/reset-apple-cio.c`, `drivers/pmdomain/apple/pmgr-pwrstate.c`, `drivers/soc/apple/apple-pmgr-misc.c` | dual MIT/GPL (GPL-2.0-only OR MIT) |
 
 Rule: only files explicitly dual-licensed `GPL-2.0-only OR MIT` may be
 reused under MIT terms (keep the original copyright/attribution). Files that
 are GPL-2.0-only are either ported as a clearly separated GPL-2.0 kernel
 module (source published) or reimplemented natively from documented hardware
 behaviour. Final decision per driver is recorded in `docs/DRIVER_AUDIT.md`.
+Note: `apple-pmgr-misc.c` is dual-licensed in its SPDX header but declares
+`MODULE_LICENSE("GPL")` and only matches `apple,t6000-pmgr-misc` /
+`apple,t6020-pmgr-misc`; it is not applicable to the T8103 target and was not
+ported.
 
 ## 3. Host tooling versions (measured 2026-12-28, boot-asset tools added 2026-12-30)
 

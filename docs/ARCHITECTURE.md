@@ -295,8 +295,8 @@ until upstreamed.
 | `apple_uart` (`exynos_uart`) | in 15.2 upstream | — | `apple,s5l-uart` |
 | `apple_wdog` | in 15.2 upstream | — | watchdog + reset |
 | `apple_pinctrl` | in 15.2 upstream | — | GPIO (IRQ support to add) |
-| `apple_pmgr` (power domains) | planned native | pinctrl | Required to power up PCIe/USB/DCP/ANS blocks; FDT `power-domains` |
-| `apple_rtkit` + `apple_sart` | planned native (can reuse dual-licensed MIT logic with attribution) | mailbox/ASC, DART | Coprocessor firmware protocol + shared memory; used by ANS, DCP, ACIO |
+| `apple_pmgr` (power states / reset) | native out-of-tree module (`drivers/soc/apple_pmgr/`, MIT option of Asahi `pmgr-pwrstate.c`); **Compiles; Tested in VM (module load/unload only)** | syscon/hwreset (15.2 built-ins) | PMGR pwrstate on/off/status, auto-PM, min-state, force flags, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider and phandle/consumer helpers; no Linux genpd/refcounting; no PMGR node in VM, so probe/syscon/power/reset paths are unexercised; no consumer wired; not hardware-tested |
+| `apple_mailbox`, `apple_rtkit`, `apple_sart` | native out-of-tree modules (`drivers/soc/`, MIT option of Asahi code); **Compiles; Tested in VM (module load/unload only)** | PMGR module exists but is not wired in; DART (not implemented); consumer `shmem_setup` | Coprocessor mailbox, RTKit firmware protocol and SART DMA filter; used by ANS, DCP, ACIO.  No probe/MMIO/IRQ/protocol path has run; `rtkit-helper` and consumers not ported |
 | `apple_dart` | planned native | iommu/busdma | DMA remapping + bypass for DARTs that allow it |
 | `apple_ans` (storage) | planned native | rtkit, sart, dart, pmgr, NVMe core | ANS2 platform controller; NVMe admin/IO queues, NVMMU/TCB |
 | `apple_pcie` | planned native | pmgr, pinctrl, phy, AIC, MSI | ECAM-compatible host bridge after init; creates PCI domain |

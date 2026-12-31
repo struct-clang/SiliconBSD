@@ -18,8 +18,8 @@ BOOT_PY   := scripts/vm_serial.py
 
 .PHONY: help deps fetch upstream build build-source build-kernel build-world \
         export install vm-test vm-smoke vm-fdt vm-fdt-console clean clean-vm status \
-        m1n1 dtb check-dtb dtbs uboot-vm boot-bin native-image vm-bringup \
-        vm-simplefb check-boot
+        m1n1 dtb check-dtb simulate-dtb dtbs uboot-vm boot-bin native-image vm-bringup \
+        vm-simplefb check-boot clean-image vm-clean-test vm-drivers
 
 help:
 	@echo "SiliconBSD — host build/test targets"
@@ -37,6 +37,7 @@ help:
 	@echo "  make m1n1        build m1n1 on the host (LLVM + local rustup)"
 	@echo "  make dtb         compile Apple board DTB (t8103-j313, MacBook Air M1)"
 	@echo "  make check-dtb   validate t8103-j313.dtb against FreeBSD boot requirements"
+	@echo "  make simulate-dtb  simulate m1n1 + U-Boot DT fixups on t8103-j313 (host only)"
 	@echo "  make dtbs        compile all Asahi Apple DTBs into build/dt/apple/"
 	@echo "  make uboot-vm    build Asahi U-Boot in a fresh FreeBSD VM"
 	@echo "  make boot-bin    assemble m1n1 + Apple DTBs + gzip(U-Boot) boot.bin"
@@ -44,6 +45,9 @@ help:
 	@echo "  make vm-bringup  boot RAM-root ESP under QEMU virt FDT only (acpi=off)"
 	@echo "  make vm-simplefb verify vt(4)/simplefb with synthetic /chosen framebuffer DTB"
 	@echo "  make check-boot  static host check of boot.bin and both ESP images"
+	@echo "  make clean-image   build clean VM baseline qcow2 + raw from build disk"
+	@echo "  make vm-clean-test boot clean qcow2 and raw images (snapshot/read-only)"
+	@echo "  make vm-drivers  build + kldload/kldunload drivers/soc modules in snapshot VM"
 	@echo "  make status      show build inputs and captured log files"
 	@echo "  make clean-vm    remove VM disks (keeps downloaded archives)"
 
@@ -97,6 +101,10 @@ dtb:
 check-dtb: dtb
 	sh scripts/check-apple-dtb.sh --stage preboot build/dt/t8103-j313.dtb
 
+simulate-dtb: dtb
+	$(PYTHON) scripts/simulate_apple_dtb.py \
+		--log $(LOG_DIR)/apple-dtb-sim-$(shell date -u +%Y-%m-%d).log
+
 dtbs:
 	sh scripts/build-dtb-all.sh
 
@@ -124,9 +132,21 @@ vm-simplefb:
 check-boot:
 	$(PYTHON) scripts/validate-boot-artifacts.py
 
+clean-image:
+	$(PYTHON) scripts/build_vm_image.py --mem $(MEM) --cpus $(CPUS)
+
+vm-clean-test:
+	$(PYTHON) scripts/vm_clean_test.py --kind qcow2 --mem $(MEM) --cpus $(CPUS)
+	$(PYTHON) scripts/vm_clean_test.py --kind raw --mem $(MEM) --cpus $(CPUS)
+
+vm-drivers:
+	$(PYTHON) scripts/build_drivers_vm.py --mem 2048 --cpus 2 \
+		--log $(LOG_DIR)/drivers-vm-build-$(shell date -u +%Y-%m-%d).log
+
 status:
 	@echo "Inputs:"
 	@ls -lh build/vm/freebsd-$(MAJOR)-base.qcow2 build/vm/siliconbsd-build-$(MAJOR).qcow2 \
+		build/vm/siliconbsd-15.2-clean.qcow2 build/vm/siliconbsd-15.2-clean.raw \
 		build/freebsd/release-$(MAJOR)/src.txz 2>/dev/null || true
 	@echo "Logs in $(LOG_DIR):"
 	@ls -lh $(LOG_DIR) 2>/dev/null || true
