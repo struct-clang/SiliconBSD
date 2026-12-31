@@ -8,7 +8,7 @@
 **A native FreeBSD-based operating system for Apple Silicon Macs.**
 
 Target hardware for the first port: **MacBook Air (M1, 2020)** — Apple M1
-(`T8103`), board `j274`. 
+(`T8103`), board `j313` (MacBookAir10,1). 
 
 SiliconBSD is an independent FreeBSD distribution: unmodified upstream
 FreeBSD kernel and userland with native Apple Silicon hardware support. It
@@ -16,13 +16,26 @@ does **not** use Linux as its kernel or userspace; Asahi Linux and m1n1 are
 used as hardware documentation and (for m1n1/U-Boot) as the boot-time
 firmware chain.
 
-> **Honest status:** SiliconBSD is at the very beginning. The only thing
-> proven in this repository so far is that the pinned, unmodified FreeBSD
-> 15.2-RELEASE arm64 kernel and world build reproducibly in a QEMU/HVF VM on
-> an Apple Silicon host, and that the resulting kernel boots in that VM
-> (virtual hardware only — see `docs/TESTING.md`). **Nothing has been tested
-> on physical Apple Silicon hardware.** No Apple-specific driver has been
-> written yet; no installable image exists yet.
+> **Honest status:** SiliconBSD is at the very beginning. Proven in this
+> repository: the pinned, unmodified FreeBSD 15.2-RELEASE arm64 kernel and
+> world build in a QEMU/HVF VM on an Apple Silicon host, install into the VM
+> disk, and the locally built kernel reboots and boots (virtual hardware only
+> — see `docs/TESTING.md`). m1n1 and 51 Apple Silicon board DTBs are built on
+> the host; Asahi U-Boot is built in a FreeBSD arm64 VM with GNU ld; `boot.bin`
+> is assembled and its payload structure validated on the host, and both ESP
+> images pass a host-side GPT/FAT/loader.conf/static payload check
+> (`make check-boot`). The FreeBSD
+> `loader.efi` → kernel FDT handoff path and the `hw.fdt.console` override
+> for a rewritten `/chosen/stdout-path` were validated in a QEMU `virt` VM
+> (QEMU-generated DTB, `acpi=off`), as was `vt_simplefb` attach with a
+> synthetic framebuffer DT. A self-contained RAM-root ESP image
+> (static bring-up init + `/rescue/sh`, preloaded `md_image` root) was built
+> host-side and booted end to end in QEMU `virt` with FDT only; an Apple
+> `j313` variant with `boot.bin` is assembled on the host but not booted or
+> installed. **The m1n1/U-Boot boot chain has not been booted in a VM or on
+> physical hardware, and nothing has been tested on physical Apple Silicon
+> hardware.** No Apple-specific driver has been written yet; no installable
+> image exists yet.
 
 ---
 
@@ -41,17 +54,22 @@ per-hardware matrix):
 | Git repository, docs, branding | Fully functional | This repo; `Branding/icon.png` untouched |
 | QEMU/HVF arm64 VM test harness | Tested in VM | `scripts/vm_serial.py`; logs in `tests/logs/` |
 | Reproducible FreeBSD 15.2 arm64 build environment | Tested in VM | `scripts/fetch-release.sh`, `scripts/freebsd_vm_build.py` |
-| Unmodified FreeBSD 15.2 arm64 kernel build | Compiles | `make buildkernel KERNCONF=GENERIC` in build VM |
-| Unmodified FreeBSD 15.2 arm64 world build | In development | running in build VM (run 1) |
-| Bootable VM image of locally built kernel/world | In development | installed into build VM and rebooted; see `docs/BUILDING.md` |
-| Apple boot chain (m1n1 + Asahi U-Boot + `loader.efi`) | Researching | Design documented; not built or tested |
+| Unmodified FreeBSD 15.2 arm64 kernel build | Tested in VM | `make buildkernel KERNCONF=GENERIC` PASS, 386 s make time; `tests/logs/` |
+| Unmodified FreeBSD 15.2 arm64 world build | Tested in VM | clean `make buildworld` PASS, 5527 s; `tests/logs/freebsd-15.2-build-logs-summary.txt` |
+| Bootable VM image of locally built kernel/world | Tested in VM | installed into build VM, rebooted; kernel SHA-256 verified; `make vm-test` PASS |
+| FreeBSD `loader.efi` → kernel FDT attach path | Tested in VM | `make vm-fdt`: QEMU virt `-dtb` + `acpi=off`; `ofwbus`/`simplebus`/GICv3/PL011/OFW-PCI attach; `tests/logs/vm-fdt-15.2.log` |
+| FDT console override for rewritten `stdout-path` | Tested in VM | `make vm-fdt-console`: QEMU virt rewritten DTB + `hw.fdt.console`; `tests/logs/vm-fdt-console-15.2.log`, negative control logged |
+| RAM-root bring-up ESP image + static init + rescue shell | Tested in VM | `make native-image` builds `root.img` + ESP; `make vm-bringup` boots under QEMU virt FDT (`acpi=off`): loader → locally built kernel → `/dev/md0` read-only root → `SILICONBSD_BRINGUP_READY` → `/rescue/sh`; `tests/logs/vm-bringup-15.2.log` |
+| `vt(4)`/simplefb text console attach (synthetic framebuffer DT) | Tested in VM | `make vm-simplefb`: QEMU virt DTB with synthetic `/chosen/framebuffer@70000000` + reserved-memory `no-map`; `VT(simplefb): resolution 1280x800`, `/dev/ttyv0`, PL011 console, no ACPI; `tests/logs/vm-simplefb-15.2.log`. Synthetic DT only, not an Apple display |
+| Apple `j313` ESP variant with `/m1n1/boot.bin` | In development | Host-side artifact only (`build/native-bringup/esp-apple-j313.img`, hash in `tests/logs/native-bringup-manifest.txt`); not booted in a VM or on hardware, not installed |
+| Apple boot chain (m1n1 + Asahi U-Boot + `loader.efi`) | In development | m1n1, 51 Apple DTBs and GNU-ld Asahi U-Boot built; `boot.bin` assembled + statically validated (`make check-boot`, m1n1 scanner emulation + ESP/GPT/FAT checks); QEMU-virt FDT handoff tested; Apple boot chain not booted |
 | AIC, UART, watchdog, GPIO (upstream FreeBSD 15.2) | Compiles | In `GENERIC` via `std.apple`; never tested on M1 hardware |
 | RTKit / SART / PMGR / DART | Not implemented | Foundational SiliconBSD drivers |
 | Internal storage (Apple ANS2 NVMe) | Not implemented | Native driver required |
 | PCIe host bridge | Not implemented | Native driver required |
 | USB3 (DWC3 + ATC PHY) | Not implemented | Native glue + PHY driver required |
 | Thunderbolt / USB4 | Blocked | No FreeBSD USB4 subsystem exists |
-| Internal display TTY (`simplefb`) | Not implemented | m1n1 framebuffer handoff planned |
+| Internal display TTY (M1 DCP/framebuffer handoff) | Not implemented | Upstream `vt_simplefb` attaches in VM with a synthetic DT (T16); Apple display handoff not validated |
 | Internal keyboard / trackpad (SPI-HID) | Not implemented | Native SPI + SPI-HID transport |
 | SMC / SPMI / power management | Not implemented | Native drivers |
 | GPU (AGX) | Not implemented | Future; see `docs/GPU_ROADMAP.md` |
@@ -59,8 +77,9 @@ per-hardware matrix):
 | SiliconBSD Base installer / image | Not implemented | Milestone 6 |
 
 Milestone progress: **Milestone 0 (Research)** substantially complete;
-**Milestone 1 (Build env & VM baseline)** in progress; Milestones 2–6 not
-started. Details in `docs/ROADMAP.md`.
+**Milestone 1 (Build env & VM baseline)** complete; **Milestone 2 (Apple boot
+architecture)** in progress; Milestones 3–6 not started. Details in
+`docs/ROADMAP.md`.
 
 ---
 
@@ -95,6 +114,10 @@ make fetch       # download + verify FreeBSD 15.2-RELEASE src.txz and arm64 VM i
 make build       # in VM: extract source, buildkernel, buildworld, export logs
 make install     # in VM: installworld + installkernel, reboot into locally built kernel
 make vm-test     # boot build disk read-only and print uname/facts
+
+# Milestone 2 bring-up prototype (QEMU virt only; not installed on a Mac):
+make native-image  # build RAM-root + QEMU/Apple ESP images host-side
+make vm-bringup    # boot QEMU ESP with FDT only; verify md root + rescue shell
 ```
 
 Then read `docs/BUILDING.md`, `docs/TESTING.md`, and the captured evidence

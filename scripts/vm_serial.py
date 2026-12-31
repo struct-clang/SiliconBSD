@@ -42,6 +42,7 @@ class QemuVM:
         net_user=True,
         fwd_ssh_port=None,
         snapshot=True,
+        disk_format="qcow2",
     ):
         self.disk = disk
         self.log_path = log_path
@@ -51,6 +52,7 @@ class QemuVM:
         self.cpu = cpu
         self.extra_args = list(extra_args or [])
         self.net_user = net_user
+        self.disk_format = disk_format
         self.fwd_ssh_port = fwd_ssh_port
         self.snapshot = snapshot
         self.proc = None
@@ -70,7 +72,7 @@ class QemuVM:
             "-smp", self.cpus,
             "-m", self.mem,
             "-bios", EDK2,
-            "-drive", f"if=virtio,format=qcow2,file={self.disk}",
+            "-drive", f"if=virtio,format={self.disk_format},file={self.disk}",
             "-display", "none",
             "-monitor", "none",
             "-serial", "stdio",
@@ -176,7 +178,7 @@ class QemuVM:
         return True
 
     def sendline(self, line):
-        self.send(line + "\n")
+        return self.send(line + "\n")
 
     def drain(self, quiet=0.3, max_time=2.0):
         """Consume any pending output (server banners, prompts) before a command."""
@@ -191,12 +193,23 @@ class QemuVM:
 
     @staticmethod
     def _at_prompt(data):
-        s = data.rstrip(b" \r")
-        if not s.endswith(b"#"):
+        # Only the tail can hold the prompt.  Requirements:
+        #  - the data must end (ignoring trailing spaces/tabs only, NOT a
+        #    newline) with '#', so a finished prompt on an earlier line is not
+        #    mistaken for the current one;
+        #  - tolerate NUL bytes (e.g. from a truncated/corrupted file dump) by
+        #    treating them as line separators;
+        #  - tolerate a prompt glued to output without a trailing newline
+        #    (e.g. `tail` of a file lacking a final newline).
+        tail = data[-256:].replace(b"\x00", b"\n")
+        if not re.search(rb"#[ \t]*$", tail):
             return False
-        last_nl = s.rfind(b"\n")
-        last_line = s[last_nl + 1:]
-        return last_line.startswith(b"root@") or last_line.startswith(b"# ")
+        last_nl = max(tail.rfind(b"\n"), tail.rfind(b"\r"))
+        line = tail[last_nl + 1:]
+        if re.search(rb"root@[^\r\n]*#[ \t]*$", line):
+            return True
+        # bare root prompt "# " at the start of a line (single-user/installer)
+        return re.match(rb"^#[ \t]*$", line) is not None
 
     def command(self, cmd, timeout=60):
         """Run a shell command at the root prompt; return output bytes (or None).
@@ -249,6 +262,23 @@ class QemuVM:
                 self._pump(0.05)
                 return True
             self._pump(0.25)
+        return False
+
+    def poweroff(self, timeout=180):
+        """Flush the guest filesystem and power off cleanly.
+
+        Falls back to SIGTERM only if the guest does not shut down in time;
+        an abrupt QEMU kill can leave the UFS root needing fsck.
+        """
+        if not self.alive():
+            return True
+        try:
+            self.command("sync", timeout=60)
+        except Exception:
+            pass
+        self.sendline("shutdown -p now")
+        if self.wait_poweroff(timeout):
+            return True
         return False
 
     def stop(self):

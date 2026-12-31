@@ -1,0 +1,26 @@
+SiliconBSD native bring-up ESP image manifest
+generated_utc: 2026-12-31T09:04:45Z
+
+contents:
+  loader.efi: 858060 bytes sha256=2b8e2ce0b0f853bcf88e2e03d15062a9af98420f71f5dec580fd6fac4af8ae9e
+  kernel: 19073968 bytes sha256=402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3
+  root.img: 33554432 bytes sha256=a0445664b74c58c4f8b8e5ff3275801eaed26c8f20abd20c3e42ef28688b548d
+  m1n1/boot.bin (apple image only): 9604294 bytes sha256=8696e451e07296772e10f21164b6d0d58d50929c34ac5e8a58949684e0512e09
+
+images (host-side artifacts, git-ignored; never installed):
+  qemu-virt: esp-qemu-virt.img 134217728 bytes sha256=0f759b147bc1b7f30f1b915da5203496c093c71d46afade6f77bfa55ef6f47a5
+  apple-j313: esp-apple-j313.img 134217728 bytes sha256=b59628eada5f9171f1b9e017d834595858409e84e57d609fd36055fb9608714e
+
+layout (both images):
+  GPT disk 128 MiB, 512-byte sectors, one EFI System Partition
+  ESP LBA 2048..262110, FAT32
+  /EFI/BOOT/BOOTAA64.EFI   FreeBSD loader.efi
+  /boot/kernel/kernel      FreeBSD 15.2 arm64 kernel
+  /boot/root.img           UFS2 RAM root (md_image)
+  /boot/loader.conf        loader settings
+  /boot/defaults/loader.conf
+  /boot/lua/*.lua          FreeBSD Lua loader scripts
+  /m1n1/boot.bin           Apple variant only
+
+Apple variant is a host-side artifact only; not booted or
+installed. Physical boot requires explicit user approval.

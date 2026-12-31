@@ -1,0 +1,40 @@
+# SiliconBSD — clean FreeBSD 15.2-RELEASE arm64 build log summary (2026-12-30/31)
+# Complete logs archived (git-ignored) under build/vm/raw-logs/.
+
+## buildkernel
+file: build/vm/raw-logs/freebsd-15.2-buildkernel.log
+bytes: 11395675  lines: 50042
+sha256: 4f4c22b1c1317d676c3a5b2363fa548ce3b979b15a84399597b23d4ca1d10fcc
+last lines:
+        385.43 real      1376.53 user       133.12 sys
+  --------------------------------------------------------------
+  >>> Kernel build for GENERIC completed on Wed Dec 30 18:34:17 UTC 2026
+  --------------------------------------------------------------
+  >>> Kernel(s)  GENERIC built in 386 seconds, ncpu: 4, make -j4
+  --------------------------------------------------------------
+
+## buildworld
+file: build/vm/raw-logs/freebsd-15.2-buildworld.log
+bytes: 77469054  lines: 293267
+sha256: ac54d2f027baf0d5b8bdadf63d4bf4f22bacff2d66f738609629a371e5708956
+last lines:
+        554.27 real      1935.43 user       230.90 sys
+  --- buildworld_epilogue ---
+  --------------------------------------------------------------
+  >>> World build completed on Wed Dec 30 20:06:40 UTC 2026
+  >>> World built in 5527 seconds, ncpu: 4, make -j4
+  --------------------------------------------------------------
+
+## installworld
+file: build/vm/raw-logs/freebsd-15.2-installworld.log
+bytes: 4666623  lines: 44806
+sha256: 5d98bfc67abaf7f81eb1757f42716b7e274090d7f39ad85d3772158164b68244
+last lines:
+  install -T release -o root -g wheel -m 444   zlib.ko /boot/kernel/
+  install -T dbg -o root -g wheel -m 444   zlib.ko.debug /usr/lib/debug/boot/kernel/
+  kldxref /boot/kernel
+  --------------------------------------------------------------
+  >>> Installing kernel GENERIC completed on Wed Dec 30 20:10:52 UTC 2026
+  --------------------------------------------------------------
+  >>> Install kernel(s) GENERIC completed in 9 seconds, ncpu: 4
+  --------------------------------------------------------------

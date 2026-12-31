@@ -107,7 +107,7 @@ class BuildDriver:
         self.args = args
         self.vm = None
         self.uploads = UploadServer(args.log_dir, args.upload_port)
-        self.log_path = os.path.join(args.log_dir, "vm-build-session.log")
+        self.log_path = os.path.join(args.log_dir, args.session_log)
 
     # ---- VM lifecycle -------------------------------------------------
     def login(self, boot_timeout=300):
@@ -140,9 +140,8 @@ class BuildDriver:
     def fail(self, msg):
         tail = bytes(self.vm.transcript[-4000:]).decode("utf-8", "replace") if self.vm else ""
         print(f"[FAIL] {msg}\n--- console tail ---\n{tail}", flush=True)
-        if self.vm:
-            self.vm.stop()
-        sys.exit(1)
+        # run()'s finally block performs a clean guest poweroff.
+        raise SystemExit(1)
 
     def sh(self, cmd, timeout=120, tag=None):
         out = self.vm.command(cmd, timeout=timeout)
@@ -250,7 +249,9 @@ class BuildDriver:
             "buildworld",
             "cd /usr/src && make -j{cpus} buildworld".format(cpus=self.args.jobs),
         )
-        rc = self.wait_bg("buildworld", poll=45)
+        # buildworld includes the full LLVM/clang cross-toolchain and can take
+        # several hours under HVF on a laptop; allow a generous window.
+        rc = self.wait_bg("buildworld", poll=45, timeout=43200)
         print(f"[world] rc={rc}", flush=True)
         if rc != 0:
             self.sh("tail -n 60 /root/buildworld.log", tag="world-tail")
@@ -259,8 +260,8 @@ class BuildDriver:
     def collect_facts(self):
         facts = []
         facts.append(self.sh("uname -a", tag="fact"))
-        facts.append(self.sh("ls -l /usr/obj/usr/src/arm64.arm64/sys/GENERIC/kernel* 2>/dev/null | head -20", tag="fact"))
-        facts.append(self.sh("sha256 /usr/obj/usr/src/arm64.arm64/sys/GENERIC/kernel /usr/obj/usr/src/arm64.arm64/sys/GENERIC/kernel.bin 2>/dev/null", tag="fact"))
+        facts.append(self.sh("ls -l /usr/obj/usr/src/arm64.aarch64/sys/GENERIC/kernel* 2>/dev/null | head -20", tag="fact"))
+        facts.append(self.sh("sha256 /usr/obj/usr/src/arm64.aarch64/sys/GENERIC/kernel /usr/obj/usr/src/arm64.aarch64/sys/GENERIC/kernel.bin 2>/dev/null", tag="fact"))
         facts.append(self.sh("du -sh /usr/obj 2>/dev/null; df -h / | tail -1", tag="fact"))
         return "".join(facts)
 
@@ -280,9 +281,16 @@ class BuildDriver:
         """Install the locally built world+kernel into the VM root, reboot into
         the locally built kernel and record post-reboot evidence."""
         print("== phase: install ==", flush=True)
+        # The official 15.2-RELEASE VM image is a pkgbase-installed system, so
+        # FreeBSD's Makefile.inc1 refuses in-place installworld/installkernel
+        # unless overridden.  This only runs in the disposable build VM; the
+        # pkg database becomes stale and pkg(8) must not be used afterwards.
+        allow = ""
+        if self.args.allow_pkgbase:
+            allow = " ALLOW_PKGBASE_INSTALLWORLD=yes ALLOW_PKGBASE_INSTALLKERNEL=yes"
         self.run_bg(
             "installworld",
-            "cd /usr/src && make installworld installkernel KERNCONF=GENERIC",
+            "cd /usr/src && make installworld installkernel KERNCONF=GENERIC" + allow,
         )
         rc = self.wait_bg("installworld", poll=20, timeout=3600)
         print(f"[install] rc={rc}", flush=True)
@@ -305,7 +313,7 @@ class BuildDriver:
         for cmd in (
             "uname -v",
             "uname -a",
-            "hw.model; hw.ncpu; hw.machine_arch",
+            "sysctl -n hw.model; sysctl -n hw.ncpu; uname -m",
             "sha256 /boot/kernel/kernel",
             "ls -l /boot/kernel/kernel /boot/kernel/kernel.bin 2>/dev/null",
             "kldstat",
@@ -317,6 +325,8 @@ class BuildDriver:
         with open(facts_path, "w") as f:
             f.write("".join(facts))
         print(f"[install] wrote {facts_path}", flush=True)
+        if "YES" in self.sh("test -f /root/installworld.log && echo YES || echo NO"):
+            self.upload("/root/installworld.log", "freebsd-15.2-installworld.log")
 
     def run(self, phases):
         self.boot_and_login()
@@ -333,7 +343,10 @@ class BuildDriver:
                 self.phase_install()
         finally:
             if self.vm:
-                self.vm.stop()
+                # Always try a clean guest shutdown so the UFS root stays
+                # consistent (an abrupt QEMU kill can require fsck).
+                if not self.vm.poweroff():
+                    self.vm.stop()
             self.uploads.stop()
 
 
@@ -341,12 +354,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--disk", default=DEFAULT_DISK)
     ap.add_argument("--log-dir", default=DEFAULT_LOG_DIR)
+    ap.add_argument("--session-log", default="vm-build-session.log")
     ap.add_argument("--mem", default="4096")
     ap.add_argument("--cpus", default="4")
     ap.add_argument("--jobs", default="4")
     ap.add_argument("--http-port", type=int, default=8099)
     ap.add_argument("--upload-port", type=int, default=8097)
     ap.add_argument("--phases", default="source,kernel,world,export")
+    ap.add_argument("--allow-pkgbase", action="store_true",
+                    help="pass ALLOW_PKGBASE_INSTALL{WORK,KERNEL}=yes for the "
+                         "pkgbase-installed official VM image (build VM only)")
     args = ap.parse_args()
 
     httpd = None

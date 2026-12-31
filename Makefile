@@ -17,7 +17,9 @@ BUILD_PY  := scripts/freebsd_vm_build.py
 BOOT_PY   := scripts/vm_serial.py
 
 .PHONY: help deps fetch upstream build build-source build-kernel build-world \
-        export install vm-test vm-smoke clean clean-vm status
+        export install vm-test vm-smoke vm-fdt vm-fdt-console clean clean-vm status \
+        m1n1 dtb check-dtb dtbs uboot-vm boot-bin native-image vm-bringup \
+        vm-simplefb check-boot
 
 help:
 	@echo "SiliconBSD — host build/test targets"
@@ -30,6 +32,18 @@ help:
 	@echo "  make export      upload build logs/facts from VM to $(LOG_DIR)/"
 	@echo "  make vm-smoke    boot pristine base image under QEMU/HVF (snapshot, no writes)"
 	@echo "  make vm-test     boot base image, print uname and basic facts"
+	@echo "  make vm-fdt      boot QEMU virt with -dtb and acpi=off; verify FDT attach"
+	@echo "  make vm-fdt-console  verify hw.fdt.console override with rewritten stdout-path"
+	@echo "  make m1n1        build m1n1 on the host (LLVM + local rustup)"
+	@echo "  make dtb         compile Apple board DTB (t8103-j313, MacBook Air M1)"
+	@echo "  make check-dtb   validate t8103-j313.dtb against FreeBSD boot requirements"
+	@echo "  make dtbs        compile all Asahi Apple DTBs into build/dt/apple/"
+	@echo "  make uboot-vm    build Asahi U-Boot in a fresh FreeBSD VM"
+	@echo "  make boot-bin    assemble m1n1 + Apple DTBs + gzip(U-Boot) boot.bin"
+	@echo "  make native-image  build RAM-root + ESP images (host-side, not installed)"
+	@echo "  make vm-bringup  boot RAM-root ESP under QEMU virt FDT only (acpi=off)"
+	@echo "  make vm-simplefb verify vt(4)/simplefb with synthetic /chosen framebuffer DTB"
+	@echo "  make check-boot  static host check of boot.bin and both ESP images"
 	@echo "  make status      show build inputs and captured log files"
 	@echo "  make clean-vm    remove VM disks (keeps downloaded archives)"
 
@@ -61,18 +75,54 @@ export:
 
 install:
 	$(PYTHON) $(BUILD_PY) --disk $(DISK) --log-dir $(LOG_DIR) \
-		--mem $(MEM) --cpus $(CPUS) --jobs $(JOBS) --phases install
+		--mem $(MEM) --cpus $(CPUS) --jobs $(JOBS) --phases install --allow-pkgbase
 
 vm-smoke:
 	$(PYTHON) $(BOOT_PY) --disk $(BASE_DISK) --log $(LOG_DIR)/vm-boot-$(MAJOR)-smoke.log \
 		--timeout 300 \
-		--cmd 'uname -a' --cmd 'hw.model; hw.ncpu; hw.machine_arch'
+		--cmd 'uname -a' --cmd 'sysctl -n hw.model; sysctl -n hw.ncpu; uname -m'
 
 vm-test:
 	$(PYTHON) $(BOOT_PY) --disk $(DISK) --log $(LOG_DIR)/vm-test-$(MAJOR).log \
 		--timeout 300 \
 		--cmd 'uname -a' --cmd 'uname -v' --cmd 'sha256 /boot/kernel/kernel' \
-		--cmd 'hw.model; hw.ncpu; hw.machine_arch' --cmd 'df -h / | tail -1'
+		--cmd 'sysctl -n hw.model; sysctl -n hw.ncpu; uname -m' --cmd 'df -h / | tail -1'
+
+m1n1:
+	sh scripts/build-m1n1.sh
+
+dtb:
+	sh scripts/build-dtb.sh t8103-j313 build/dt/t8103-j313.dtb
+
+check-dtb: dtb
+	sh scripts/check-apple-dtb.sh --stage preboot build/dt/t8103-j313.dtb
+
+dtbs:
+	sh scripts/build-dtb-all.sh
+
+uboot-vm:
+	$(PYTHON) scripts/uboot_vm_build.py --mem $(MEM) --cpus $(CPUS) --jobs $(JOBS)
+
+boot-bin:
+	sh scripts/build-boot-bin.sh
+
+vm-fdt:
+	$(PYTHON) scripts/vm_fdt_test.py --mem 2048 --cpus 2
+
+vm-fdt-console:
+	$(PYTHON) scripts/vm_fdt_console_test.py --mem 2048 --cpus 2
+
+native-image:
+	$(PYTHON) scripts/build_native_image.py
+
+vm-bringup:
+	$(PYTHON) scripts/vm_bringup_test.py --mem 2048 --cpus 2
+
+vm-simplefb:
+	$(PYTHON) scripts/vm_simplefb_test.py --mem 2048 --cpus 2
+
+check-boot:
+	$(PYTHON) scripts/validate-boot-artifacts.py
 
 status:
 	@echo "Inputs:"

@@ -1,0 +1,25 @@
+# SiliconBSD — UFS recovery summary after host interruption (2026-12-30)
+#
+# Context: the first in-VM build (source + buildkernel + partial buildworld)
+# was interrupted while the host was idle/asleep; QEMU was killed mid-write.
+# On the next boot the UFS root dropped to single-user and fsck was run
+# manually. Raw console capture (ANSI/NUL padding stripped):
+#   Project/build/vm/raw-logs/vm-fsck-recovery-raw.log  (diagnostic archive)
+#
+# fsck -y /dev/gpt/rootfs results (4 invocations until stable clean):
+#   pass 1: 932 unallocated inodes removed, 956 soft-update inconsistencies,
+#           248 unreferenced inodes, 47 directories reconnected,
+#           12 invalid indirect blocks, 12 incorrect block counts,
+#           9 missing files, 7 salvageable blocks, 1 lost+found created.
+#   pass 2: 932 unallocated inodes removed again (remaining duplicate/dir
+#           entries), 944 soft-update inconsistencies, 242 reconnects,
+#           3 bad links.
+#   pass 3: 6 cleared inodes, 3 unref dirs, 1 missing file, 3 bad links.
+#   pass 4: FILE SYSTEM IS CLEAN (no further changes).
+# Mostly affected paths: /usr/obj/usr/src/arm64.aarch64/lib/clang/...
+# (LLVM .pico objects and generated Driver/Options.inc,
+#  StaticAnalyzer/Checkers/Checkers.inc), all build intermediates.
+# The VM booted cleanly to login afterwards (tests/logs/vm-repair-session.log,
+# tests/logs/vm-clean-session.log). Because /usr/obj and the built kernel were
+# incomplete/corrupt, /usr/obj was deleted and /usr/src re-extracted from the
+# verified src.txz before the clean rebuild recorded in vm-build-session.log.

@@ -1,0 +1,29 @@
+python3 scripts/validate-boot-artifacts.py
+== boot.bin / m1n1 payload scanner emulation ==
+  boot.bin: 9604294 bytes sha256=8696e451e07296772e10f21164b6d0d58d50929c34ac5e8a58949684e0512e09
+  m1n1 prefix: 5046272 bytes sha256=85bf608682fb0d1e59e87b91ababffecb27ad287bebcfe18894e3cd92dbeb68d
+  DTBs: 51; selected for target J313 (apple,j313): offset=0x7a3187 size=70043 model='Apple MacBook Air (M1, 2020)'
+  selected DTB sha256=75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d (matches t8103-j313.dtb)
+  gzip U-Boot: 328658 bytes -> 698072 bytes sha256=70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9
+  ARM64 Image header: magic=ARMd image_size=0x11c110 >= decompressed size=0xaa6d8 (m1n1 assertion OK)
+== ESP image: qemu-virt (esp-qemu-virt.img) ==
+  image: 134217728 bytes sha256=0f759b147bc1b7f30f1b915da5203496c093c71d46afade6f77bfa55ef6f47a5
+  GPT: one EFI System Partition 'EFI System Partition', LBA 2048..262110, FAT32 at byte 0x100000
+  /EFI/BOOT/BOOTAA64.EFI: 858060 bytes sha256=2b8e2ce0b0f853bcf88e2e03d15062a9af98420f71f5dec580fd6fac4af8ae9e (matches loader.efi)
+  /boot/kernel/kernel: 19073968 bytes sha256=402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3 (matches kernel)
+  /boot/root.img: 33554432 bytes sha256=a0445664b74c58c4f8b8e5ff3275801eaed26c8f20abd20c3e42ef28688b548d (matches root.img)
+  /boot/loader.conf: 238 bytes; hw.fdt.console='/pl011@9000000', kern.cfg.order='fdt', mdroot_type='md_image', vfs.root.mountfrom='ufs:/dev/md0'
+  /boot/defaults/loader.conf + 16 /boot/lua/*.lua files match loader-support
+  /m1n1/boot.bin: absent (expected for QEMU variant)
+== ESP image: apple-j313 (esp-apple-j313.img) ==
+  image: 134217728 bytes sha256=b59628eada5f9171f1b9e017d834595858409e84e57d609fd36055fb9608714e
+  GPT: one EFI System Partition 'EFI System Partition', LBA 2048..262110, FAT32 at byte 0x100000
+  /EFI/BOOT/BOOTAA64.EFI: 858060 bytes sha256=2b8e2ce0b0f853bcf88e2e03d15062a9af98420f71f5dec580fd6fac4af8ae9e (matches loader.efi)
+  /boot/kernel/kernel: 19073968 bytes sha256=402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3 (matches kernel)
+  /boot/root.img: 33554432 bytes sha256=a0445664b74c58c4f8b8e5ff3275801eaed26c8f20abd20c3e42ef28688b548d (matches root.img)
+  /boot/loader.conf: 314 bytes; hw.fdt.console='/soc/serial@235200000', kern.cfg.order='fdt', mdroot_type='md_image', vfs.root.mountfrom='ufs:/dev/md0'
+  /boot/defaults/loader.conf + 16 /boot/lua/*.lua files match loader-support
+  /m1n1/boot.bin: 9604294 bytes sha256=8696e451e07296772e10f21164b6d0d58d50929c34ac5e8a58949684e0512e09 (matches boot.bin)
+== manifest consistency ==
+  /Users/unsign3d/SiliconBSD/Project/tests/logs/native-bringup-manifest.txt: image hashes and boot.bin hash match
+PASS: static boot-chain validation (host-side only; nothing booted, no ESP/disk/NVRAM modified)

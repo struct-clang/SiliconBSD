@@ -1,0 +1,93 @@
+# SiliconBSD — host boot-asset build record (2026-12-30, macOS 27.2.1 arm64)
+# Host-only compilation: nothing here was booted on physical hardware.
+
+## Tooling installed / used on host (all local, under build/ or Homebrew)
+- Homebrew LLVM 23.1.6 at /opt/homebrew/opt/llvm/bin (clang, ld.lld, llvm-*)
+- Rust toolchain installed into build/toolchain/rust via rustup (minimal):
+    rustc 1.101.0 (4fe83d837 2026-12-22)
+    cargo 1.101.0 (6b5fa4791 2026-12-16)
+    target: aarch64-unknown-none-softfloat
+- GNU make via Homebrew: /opt/homebrew/bin/gmake (GNU Make 4.4.1)
+- SWIG 4.5.1, pkgconf 3.0.11 (Homebrew)
+- dtc 1.8.1 (Homebrew) and U-Boot bundled dtc 1.7.2-g52f07dcc
+
+## m1n1 (third_party/m1n1, commit 90426ccbd32c8b1b734a3f51fb1acb5187c971f1)
+Command:
+  CARGO_HOME=build/toolchain/rust/cargo RUSTUP_HOME=build/toolchain/rust/rustup \
+  PATH=build/toolchain/rust/cargo/bin:/opt/homebrew/opt/llvm/bin:/opt/homebrew/bin:$PATH \
+  make -j2      # in third_party/m1n1
+Result: rc=0. Rust crate rust/versions + rust compiled; linked with LLVM lld;
+  Mach-O wrapped with m1n1.macho and flat binary m1n1.bin.
+Built artifacts (size, sha256):
+  5046272  third_party/m1n1/build/m1n1.bin
+    85bf608682fb0d1e59e87b91ababffecb27ad287bebcfe18894e3cd92dbeb68d
+  1179648  third_party/m1n1/build/m1n1.macho
+    a84abb0f00398fb1f786ac388823c9be21ce5665933e4654023aa261ce03f547
+  3467416  third_party/m1n1/build/m1n1.elf
+    916d207561111d5bbb40d1750262b0871aeeab05f99f97ece91cf9464273882c
+  third_party/m1n1/build/m1n1-raw.elf
+    27f37fe4278fc3c943d9c63cfeb3a3d2938966bcabede7871d46c15d0fa18424
+Notes: only one compiler warning (dcp_iboot.c GNU variable-sized union extension).
+  Full build log kept at build/logs/m1n1-build.log (git-ignored).
+  Mach-O arm64e file type is expected (m1n1 boot wrapper for Apple firmware).
+
+## Apple DTBs (scripts/build-dtb.sh)
+### Asahi Linux source (third_party/asahi-linux 8488d50bbc52ada419f972adb8625a20d0d096a5)
+Command:
+  DT_SOURCE=asahi ./scripts/build-dtb.sh t8103-j313 build/dt/t8103-j313.dtb
+  # preprocessed with clang -E -D__DTS__, compiled with U-Boot scripts/dtc/dtc
+Result: rc=0
+  70043 bytes  sha256 75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+  /chosen/stdout-path = "serial0"
+  /chosen/framebuffer compatible = "apple,simple-framebuffer", "simple-framebuffer"
+  /chosen/framebuffer status = "disabled" (m1n1 fixes reg/width/height/stride/
+    format and removes status at boot)
+  Board t8103-j313 = MacBook Air (M1, 2020), board J313, MacBookAir10,1.
+  (Correction: earlier docs mis-labelled board j274 as MacBook Air M1;
+   j274 is the Mac mini M1. FreeBSD source has the same DTS set.)
+
+### FreeBSD imported DTS (sys/contrib/device-tree, release/15.2)
+Command:
+  DT_SOURCE=freebsd ./scripts/build-dtb.sh t8103-j313 build/dt/t8103-j313-freebsd.dtb
+Result: rc=0
+  39232 bytes  sha256 ca9aeeb3c57105a27eb129c81e06a5e46c7a4a754a1dbf1da199ae4696aba75f
+  Same /chosen stdout-path and simple-framebuffer compatible properties.
+  Asahi tree DTB is much larger (70 KB vs 39 KB): newer Asahi kernel nodes
+  (e.g. GPU/display/power) not present in the 15.2 import.
+  Homebrew dtc 1.8.1 rejects Asahi's floating-point properties (`<7.5>`);
+  U-Boot's bundled dtc (1.7.2-g52f07dcc with FP literal support) accepts it.
+
+## Asahi U-Boot (third_party/u-boot b33034a515a068381c4aa28831fb709e91300cd1)
+Host macOS build attempt: FAILED (expected limitation, not a source problem).
+- `gmake apple_m1_defconfig` (using CLANG_FLAGS=--target=aarch64-linux-gnu) OK.
+- Full build with LLVM 23.1.6 and Homebrew OpenSSL 3.5.9 headers failed linking
+  host tool `tools/fdt_add_pubkey`: macOS Mach-O link (ld64.lld) rejects
+  ELF-style linker-defined section symbols (`duplicate symbol: __start_image_type`
+  / `__stop_image_type`). Host tools (mkimage etc.) rely on ELF __start_/__stop_.
+  Full log: build/logs/uboot-build.log (git-ignored).
+- Next: build U-Boot inside a fresh FreeBSD 15.2 arm64 VM via
+  scripts/uboot_vm_build.py (native ELF/linker, same architecture), using the
+  source archive built by `git archive` from the pinned checkout:
+    build/uboot-src/u-boot-src-b33034a.tar.gz
+    sha256 5fbe5f50a69cc12238cfb76c93c6ad16b5118a21ff63c2cded909a5ab7ed9a88
+  Not yet executed (waiting for build VM / buildworld to finish).
+
+## DT properties relevant to FreeBSD (inspected with fdtget on t8103-j313.dtb)
+- Root compatible: "apple,j313", "apple,t8103", "apple,arm-platform"
+  (m1n1 expects /chosen target compatible "apple,j313"; ADT target-type J313).
+- /chosen/stdout-path = "serial0" (serial console).
+- /chosen/framebuffer: compatible "apple,simple-framebuffer",
+  "simple-framebuffer"; reg = <0 0 0 0>; status = "disabled".  At boot m1n1
+  src/kboot.c:dt_set_fb() patches reg/width/height/stride/format and removes
+  status when video is available. FreeBSD vt_simplefb probes children of
+  /chosen for compatible "simple-framebuffer" and reads those properties.
+- /cpus: 8 CPUs (4 apple,icestorm @0..3, 4 apple,firestorm @10100..10103),
+  enable-method = "spin-table", cpu-release-addr = <0 0> in the static DTB.
+  m1n1 src/kboot.c:635 patches cpu-release-addr before kboot_boot(); FreeBSD
+  sys/arm64/arm64/mp_machdep.c reads cpu-release-addr from the DT.
+- /reserved-memory present with existing nodes (globals, hw-cal-a/b,
+  uat-handoff/pagetables/ttbs, isp-heap); m1n1 adds more reserved-memory
+  nodes/ranges and rejects overlaps with RAM before booting.
+- All of the above are static-DTB observations plus source reading; nothing
+  has been executed on physical M1 hardware. Runtime DT after m1n1/U-Boot
+  fixups still has to be captured on hardware or a QEMU U-Boot run.

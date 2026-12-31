@@ -1,7 +1,7 @@
 # SiliconBSD — Hardware & Driver Audit
 
 Status: living document, last reviewed 2026-12-28.
-Target machine: **MacBook Air (M1, 2020)** — Apple M1 (`T8103`), board `j274`.
+Target machine: **MacBook Air (M1, 2020)** — Apple M1 (`T8103`), board `j313`.
 
 This document inventories every hardware block relevant to SiliconBSD Base and
 records: what Asahi Linux has, what FreeBSD 15.2 already has, which Linux

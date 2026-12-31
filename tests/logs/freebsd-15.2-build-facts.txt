@@ -1,0 +1,55 @@
+# SiliconBSD — FreeBSD 15.2-RELEASE arm64 clean build facts (run 2026-12-30/31)
+# Collected from the build VM (QEMU virt/HVF) via serial console.
+# QEMU virt is NOT Apple hardware (hw.model = Apple Unknown CPU r0p0 midr 610f0000).
+# Complete build logs are archived (git-ignored) under build/vm/raw-logs/.
+# Summary and SHA-256 of those logs: freebsd-15.2-build-logs-summary.txt.
+
+## Source and environment
+source: official FreeBSD 15.2-RELEASE src.txz
+src.txz sha256: 721bdb69c0a33db4269120b7870b30a229bbc7d2831faf7fc222eca60984ad1d
+src version: REVISION="15.2", BRANCH="RELEASE", releng/15.2 rev 188a89823921
+guest: FreeBSD 15.2-RELEASE arm64, 4 vCPU / 4096 MB (build), HVF
+compiler: FreeBSD clang version 21.1.8
+
+## buildkernel KERNCONF=GENERIC (-j4)
+result: rc=0
+make reported: 386 seconds (driver wall time ~401 s)
+log lines: 50042
+log sha256: 4f4c22b1c1317d676c3a5b2363fa548ce3b979b15a84399597b23d4ca1d10fcc
+
+## buildworld (-j4)
+result: rc=0
+make reported: 5527 seconds (~92 min); completed Wed Dec 30 20:06:40 UTC 2026
+log lines: 293267
+log sha256: ac54d2f027baf0d5b8bdadf63d4bf4f22bacff2d66f738609629a371e5708956
+
+## installworld installkernel KERNCONF=GENERIC
+note: official 15.2 VM image is pkgbase-installed; both steps required
+  ALLOW_PKGBASE_INSTALLWORLD=yes ALLOW_PKGBASE_INSTALLKERNEL=yes in the
+  disposable build VM (pkg database is stale after in-place install).
+result: rc=0 (first attempt without override failed at pkgbase safety check;
+  see vm-build-session-install.log)
+installkernel make time: 9 seconds (completed 20:10:52 UTC 2026)
+installworld log lines/sha256: see freebsd-15.2-build-logs-summary.txt
+
+## Verified built/installed kernel (snapshot boot, vm-artifact-verify-15.2.log)
+/usr/obj/usr/src/arm64.aarch64/sys/GENERIC/kernel
+  size: 19073968 bytes, mtime Dec 30 18:34
+  sha256: 402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3
+/boot/kernel/kernel
+  size: 19073968 bytes, mtime Dec 30 18:34
+  sha256: 402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3
+kernel.bin: not present in 15.2 arm64 build
+uname -v after reboot: FreeBSD 15.2-RELEASE GENERIC
+  (local src.txz build has no SCM revision metadata; official image before
+  install reported "15.2-RELEASE releng/15.2-n286809-188a89823921")
+uname -a after reboot: FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE GENERIC arm64
+post-reboot /boot/kernel/kernel sha256 unchanged (402af02a...d50b3)
+disk: /dev/gpt/rootfs 38G, 15G used, 20G avail
+/usr/obj 10G, /usr/src 1.7G
+
+## Host-check artifact
+A directory error (/usr/obj/usr/src/arm64.arm64 vs arm64.aarch64) in the of
+original auto-exported facts file made the kernel hash fields empty; this
+file was rewritten from the VM sessions above. Fix is in
+scripts/freebsd_vm_build.py collect_facts().

@@ -126,32 +126,12 @@ gic0: using for IPIs
 Release APs...done
 TCP_ratelimit: Is now initialized
 Trying to mount root from ufs:/dev/gpt/rootfs [rw,noatime]...
-WARNING: / was not properly dismounted
-WARNING: /: mount pending error: blocks 40 files 3
 Setting hostuuid: 902617de-6c9c-466c-9e2e-2129c65f6f68.
 Setting hostid: 0x16591238.
 Starting file system checks:
-/dev/gpt/rootfs: INCORRECT BLOCK COUNT I=31005 (8 should be 0) (CORRECTED)
-/dev/gpt/rootfs: LINK COUNT DIR I=18  OWNER=root MODE=41777
-/dev/gpt/rootfs: SIZE=512 MTIME=Dec 28 17:19 2026  COUNT 7 SHOULD BE 6 (ADJUSTED)
-/dev/gpt/rootfs: LINK COUNT DIR I=20  OWNER=root MODE=40755
-/dev/gpt/rootfs: SIZE=512 MTIME=Dec 28 17:19 2026  COUNT 25 SHOULD BE 24 (ADJUSTED)
-/dev/gpt/rootfs: UNREF FILE I=31003  OWNER=root MODE=100644
-/dev/gpt/rootfs: SIZE=0 MTIME=Dec 28 17:19 2026 
- (CLEARED)
-/dev/gpt/rootfs: UNREF FILE I=31004  OWNER=root MODE=100644
-/dev/gpt/rootfs: SIZE=0 MTIME=Dec 28 17:19 2026 
- (CLEARED)
-/dev/gpt/rootfs: UNREF FILE I=31005  OWNER=root MODE=100444
-/dev/gpt/rootfs: SIZE=0 MTIME=Dec 28 17:19 2026 
- (CLEARED)
-/dev/gpt/rootfs: FREE BLK COUNT(S) WRONG IN SUPERBLK (SALVAGED)
-/dev/gpt/rootfs: SUMMARY INFORMATION BAD (SALVAGED)
-/dev/gpt/rootfs: BLK(S) MISSING IN BIT MAPS (SALVAGED)
-/dev/gpt/rootfs: 31046 files, 611363 used, 9281847 free (47 frags, 1160225 blocks, 0.0% fragmentation)
-/dev/gpt/efiboot0: 4 files, 31 MiB free (63849 clusters)
-FIXED
-/dev/gpt/efiboot0: MARKING FILE SYSTEM CLEAN
+/dev/gpt/rootfs: FILE SYSTEM CLEAN; SKIPPING CHECKS
+/dev/gpt/rootfs: clean, 8885112 free (17720 frags, 1108424 blocks, 0.2% fragmentation)
+/dev/gpt/efiboot0: FILESYSTEM CLEAN; SKIPPING CHECKS
 Mounting local filesystems:.
 ELF ldconfig path: /lib /usr/lib /usr/local/lib /usr/local/lib/compat/pkg /usr/local/lib/compat/pkg
 Setting hostname: freebsd.
@@ -193,13 +173,13 @@ Mounting late filesystems:.
 Starting cron.
 Starting background file system checks in 60 seconds.
 
-Mon Dec 28 17:20:11 UTC 2026
+Wed Dec 30 18:27:48 UTC 2026
 
 FreeBSD/arm64 (freebsd) (ttyu0)
 
 login: root
-Last login: Mon Dec 28 17:14:12 on ttyu0
-Dec 28 17:20:11 freebsd login[2553]: ROOT LOGIN (root) ON ttyu0
+Last login: Wed Dec 30 18:27:11 on ttyu0
+Dec 30 18:27:48 freebsd login[2553]: ROOT LOGIN (root) ON ttyu0
 FreeBSD 15.2-RELEASE (GENERIC) releng/15.2-n286809-188a89823921
 
 Welcome to FreeBSD!
@@ -222,28 +202,6 @@ FreeBSD directory layout:      man hier
 
 To change this login announcement, see motd(5).
 7[r[999;999H[6n8resizewin: timeout reading from terminal
-root@freebsd:~ # df -h / | tail -1
-/dev/gpt/rootfs     38G    2.3G     32G     7%    /
-root@freebsd:~ # test -f /usr/src/Makefile.inc1 && test -f /usr/src/sys/conf/new vers.sh && echo PRESENT || echo MISSING
-MISSING
-root@freebsd:~ # test -f /root/src.txz && echo YES || echo NO
-YES
-root@freebsd:~ # sha256 -q /root/src.txz
-721bdb69c0a33db4269120b7870b30a229bbc7d2831faf7fc222eca60984ad1d
-root@freebsd:~ # rm -f /root/extractsrc.log /root/extractsrc.rc
-root@freebsd:~ # nohup sh -c 'tar -xf /root/src.txz -C /; echo $? > /root/extrac tsrc.rc' > /root/extractsrc.log 2>&1 < /dev/null &
-root@freebsd:~ # cat /root/extractsrc.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/extractsrc.log 2>/dev/null || echo 0
-       0
-root@freebsd:~ # cat /root/extractsrc.rc 2>/dev/null || echo RUNNING
-0
-[1]   Done                    nohup sh -c tar -xf /root/src.txz -C /; echo $? > /root/extractsrc.rc >/root/extractsrc.log 2>&1 </dev/null
-root@freebsd:~ # wc -l < /root/extractsrc.log 2>/dev/null || echo 0
-       0
-root@freebsd:~ # rm -f /root/src.txz
-root@freebsd:~ # ls /usr/src/Makefile.inc1 && sed -n '1,40p' /usr/src/sys/conf/n ewvers.sh | grep -E 'REVISION|BRANCH|REVISION_DATE' | head -5
-/usr/src/Makefile.inc1
 root@freebsd:~ # rm -f /root/buildkernel.log /root/buildkernel.rc
 root@freebsd:~ # nohup sh -c 'cd /usr/src && make -j4 buildkernel KERNCONF=GENER IC; echo $? > /root/buildkernel.rc' > /root/buildkernel.log 2>&1 < /dev/null &
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
@@ -253,346 +211,346 @@ root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-    6716
+    6948
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   13507
+   14070
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   18345
+   19298
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   21334
+   22671
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   23688
+   25848
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   27537
+   30843
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   31546
+   33579
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   35158
+   40492
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   41792
+   43555
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   43792
+   45288
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   45537
+   46865
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   47376
-root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   49993
+   48840
 root@freebsd:~ # cat /root/buildkernel.rc 2>/dev/null || echo RUNNING
 0
 [1]   Done                    nohup sh -c cd /usr/src && make -j4 buildkernel KERNCONF=GENERIC; echo $? > /root/buildkernel.rc >/root/buildkernel.log 2>&1 </dev/null
 root@freebsd:~ # wc -l < /root/buildkernel.log 2>/dev/null || echo 0
-   50084
+   50042
 root@freebsd:~ # rm -f /root/buildworld.log /root/buildworld.rc
 root@freebsd:~ # nohup sh -c 'cd /usr/src && make -j4 buildworld; echo $? > /roo t/buildworld.rc' > /root/buildworld.log 2>&1 < /dev/null &
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-      19
+      43
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-    2357
+    2440
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-    2553
+    2613
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   14409
+   48465
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   56142
+   65402
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   69088
+   74346
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   78617
+   82256
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   84299
+   89368
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   90628
+   95271
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   95401
+  101430
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-   99241
+  108079
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  104707
+  111476
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  109074
+  115427
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  112376
+  120463
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  114768
+  121434
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  117819
+  123182
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  121150
+  126116
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  122024
+  126723
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  123228
+  126837
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  123915
+  126919
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  126369
+  127015
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127520
+  127111
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127616
+  127209
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127696
+  127307
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127774
+  127387
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127812
+  127469
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127858
+  127699
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127908
+  127833
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  127972
+  127969
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128046
+  128181
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128126
+  128273
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128192
+  128532
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128266
+  128767
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128310
+  128829
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128370
+  128907
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128552
+  128959
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128702
+  129067
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  128832
+  129137
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129008
+  129201
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129154
+  129287
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129210
+  129365
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129500
+  129429
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129687
+  129561
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129737
+  129625
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129803
+  129703
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129851
+  129799
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129917
+  129889
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  129997
+  130019
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130053
+  130105
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130097
+  130501
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130145
+  130557
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130189
+  130631
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130257
+  130709
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130295
+  130745
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130307
+  130815
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130343
+  130943
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130455
+  130971
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130527
+  130999
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130563
+  131013
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130617
+  131021
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130693
+  131037
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130753
+  131061
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130813
+  131083
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  130905
+  131123
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131007
+  131199
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131049
+  131315
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131443
+  131371
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131477
+  131431
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131537
+  131511
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131589
+  131567
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131645
+  131601
+root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
+RUNNING
+root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
+  131627
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
@@ -600,229 +558,241 @@ root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131687
+  131689
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131715
+  131711
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131807
+  131773
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131899
+  131819
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131913
+  131859
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131925
+  131895
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131943
+  131939
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131961
+  131993
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131971
+  132041
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131977
+  132087
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131983
+  132143
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  131999
+  132296
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132019
+  132400
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132043
+  132498
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132069
+  132582
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132101
+  132678
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132189
+  132846
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132275
+  132940
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132313
+  132974
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132347
+  133026
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132389
+  133100
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132453
+  133176
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132475
+  133324
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132501
+  133406
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132533
+  133486
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132559
+  133578
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132567
+  133752
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132579
+  150400
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132585
+  161215
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132601
+  170381
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132627
+  177926
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132639
+  184194
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132651
+  190607
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132675
+  197336
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132679
+  202375
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132717
+  208793
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132749
+  218773
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132773
+  235450
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132801
+  242714
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132835
+  252022
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132857
+  260691
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132889
+  271230
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132913
+  276530
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132945
+  279321
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  132973
+  283334
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133009
+  286564
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133043
+  288866
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
 RUNNING
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133073
+  293050
 root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
+0
+[1]   Done                    nohup sh -c cd /usr/src && make -j4 buildworld; echo $? > /root/buildworld.rc >/root/buildworld.log 2>&1 </dev/null
 root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133123
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133250
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133334
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133372
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133434
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133484
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133540
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133600
-root@freebsd:~ # cat /root/buildworld.rc 2>/dev/null || echo RUNNING
-RUNNING
-root@freebsd:~ # wc -l < /root/buildworld.log 2>/dev/null || echo 0
-  133638
-root@freebsd:~ # 
+  293267
+root@freebsd:~ # test -f /root/buildkernel.log && echo YES || echo NO
+YES
+root@freebsd:~ # (echo 'FILE freebsd-15.2-buildkernel.log'; cat /root/buildkerne l.log) | nc -N 10.0.2.2 8097
+root@freebsd:~ # test -f /root/buildworld.log && echo YES || echo NO
+YES
+root@freebsd:~ # (echo 'FILE freebsd-15.2-buildworld.log'; cat /root/buildworld. log) | nc -N 10.0.2.2 8097
+root@freebsd:~ # test -f /root/installworld.log && echo YES || echo NO
+NO
+root@freebsd:~ # test -f /root/fetchsrc.log && echo YES || echo NO
+NO
+root@freebsd:~ # uname -a
+FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE releng/15.2-n286809-188a89823921 GENERIC arm64
+root@freebsd:~ # ls -l /usr/obj/usr/src/arm64.arm64/sys/GENERIC/kernel* 2>/dev/n ull | head -20
+root@freebsd:~ # sha256 /usr/obj/usr/src/arm64.arm64/sys/GENERIC/kernel /usr/obj /usr/src/arm64.arm64/sys/GENERIC/kernel.bin 2>/dev/null
+root@freebsd:~ # du -sh /usr/obj 2>/dev/null; df -h / | tail -1
+ 10G    /usr/obj
+/dev/gpt/rootfs     38G     14G     20G    41%    /
+root@freebsd:~ # sync
+root@freebsd:~ # shutdown -p now
+Shutdown NOW!
+shutdown: [pid 54321]
+root@freebsd:~ #                                                                                
+*** FINAL System shutdown message from root@freebsd ***                      
+
+System going down IMMEDIATELY                                                  
+
+                                                                               
+
+System shutdown time has arrived
+Dec 30 20:07:11 freebsd shutdown[54321]: power-down by root: 
+Stopping cron.
+Waiting for PIDS: 2531.
+Stopping devd.
+Waiting for PIDS: 2037.
+Writing entropy file: .
+Writing early boot entropy file: .
+.
+Terminated
+Dec 30 20:07:11 freebsd syslogd: exiting on signal 15
+Waiting (max 60 seconds) for system process `vnlru' to stop... done
+Waiting (max 60 seconds) for system process `syncer' to stop... 
+Syncing disks, vnodes remaining... 0 0 done
+All buffers synced.
+Uptime: 1h39m31s

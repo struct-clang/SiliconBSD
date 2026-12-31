@@ -1,0 +1,50 @@
+$ qemu-system-aarch64 -snapshot -M virt -accel hvf -cpu host -smp 2 -m 2048 -bios /opt/homebrew/share/qemu/edk2-aarch64-code.fd -drive if=virtio,format=qcow2,file=/Users/unsign3d/SiliconBSD/Project/build/vm/fdt-console-negative-15.2.qcow2 -display none -monitor none -serial stdio -netdev user,id=n0 -device virtio-net-pci,netdev=n0 -M virt,acpi=off -dtb /Users/unsign3d/SiliconBSD/Project/build/vm/qemu-virt-fdt-uboot-rewrite.dtb
+UEFI firmware (version edk2-stable202408-prebuilt.qemu.org built at 16:28:50 on Sep 12 2024)
+ArmTrngLib could not be correctly initialized.
+Error: Image at 000BFDB6000 start failed: 00000001
+Error: Image at 000BFD6D000 start failed: Not Found
+Error: Image at 000BFCBA000 start failed: Unsupported
+Error: Image at 000BFC3F000 start failed: Not Found
+Error: Image at 000BFB65000 start failed: Aborted
+Tpm2SubmitCommand - Tcg2 - Not Found
+Tpm2GetCapabilityPcrs fail!
+Tpm2SubmitCommand - Tcg2 - Not Found
+Image type X64 can't be loaded on AARCH64 UEFI system.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x2,0x0)
+BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x2,0x0)
+[2J[01;01H[2J[01;01H[01;01HConsoles: EFI console  
+    Reading loader env vars from /efi/freebsd/loader.env
+Setting currdev to disk0p1:
+FreeBSD/arm64 EFI loader, Revision 3.0
+
+   Command line arguments: loader.efi
+   Image base: 0xbc69e000
+   EFI version: 2.70
+   EFI Firmware: EDK II (rev 1.00)
+   Console: efi (0x1000)
+   Load Path: \EFI\BOOT\BOOTAA64.EFI
+   Load Device: PciRoot(0x0)/Pci(0x2,0x0)/HD(1,GPT,2A08E6B0-F552-11F1-067B-FF9D86F8DCED,0x22,0x10418)
+   BootCurrent: 0001
+   BootOrder: 0000 0001[*] 0002
+   BootInfo Path: PciRoot(0x0)/Pci(0x2,0x0)
+Ignoring Boot0001: Only one DP found
+Trying ESP: PciRoot(0x0)/Pci(0x2,0x0)/HD(1,GPT,2A08E6B0-F552-11F1-067B-FF9D86F8DCED,0x22,0x10418)
+Setting currdev to disk0p1:
+|Trying: PciRoot(0x0)/Pci(0x2,0x0)/HD(2,GPT,2A08E6C4-F552-11F1-1D08-61407E6AF4DA,0x1043A,0x200000)
+Setting currdev to disk0p2:
+/Trying: PciRoot(0x0)/Pci(0x2,0x0)/HD(3,GPT,2A08E6C4-F552-11F1-17A5-D14FFF7C5968,0x21043A,0xA00025)
+Setting currdev to disk0p3:
+-\|/-\|/-\|/-\|/-[27;01H\|/-\Loading /boot/defaults/loader.conf
+Loading /boot/defaults/loader.conf
+Loading /boot/device.hints
+Loading /boot/loader.conf
+|Loading /boot/loader.conf.local
+/[2J[01;01H[01;01H?c-\[01;01H[2J[01;01H|[09;45H  [0m[31m[40m```                        [1m[31m[40m`[0m[31m[40m[10;45H s` `.....---...[1m[31m[40m....--.```   -/[0m[31m[40m[11;45H +o   .--`         [1m[31m[40m/y:`      +.[0m[31m[40m[12;45H  yo`:.            [1m[31m[40m:o      `+-[0m[31m[40m[13;45H   y/               [1m[31m[40m-/`   -o/[0m[31m[40m[14;45H  .-                  [1m[31m[40m::/sy+:.[0m[31m[40m[15;45H  /                     [1m[31m[40m`--  /[0m[31m[40m[16;45H `:                          [1m[31m[40m:`[0m[31m[40m[17;45H `:                          [1m[31m[40m:`[0m[31m[40m[18;45H  /                          [1m[31m[40m/[0m[31m[40m[19;45H  .-                        [1m[31m[40m-.[0m[31m[40m[20;45H   --                      [1m[31m[40m-.[0m[31m[40m[21;45H    `:`                  [1m[31m[40m`:`[22;45H      .--             `--.[23;45H         .---.....----.[0m[37m[40m[01;02H  ______               ____   _____ _____  [02;02H |  ____|             |  _ \ / ____|  __ \ [03;02H | |___ _ __ ___  ___ | |_) | (___ | |  | |[04;02H |  ___| '__/ _ \/ _ \|  _ < \___ \| |  | |[05;02H | |   | | |  __/  __/| |_) |____) | |__| |[06;02H | |   | | |    |    ||     |      |      |[07;02H |_|   |_|  \___|\___||____/|_____/|_____/ [09;02H/[23;02H\[09;41H\[23;41H/[09;03H--------------------------------------[23;03H--------------------------------------[10;02H|[10;41H|[11;02H|[11;41H|[12;02H|[12;41H|[13;02H|[13;41H|[14;02H|[14;41H|[15;02H|[15;41H|[16;02H|[16;41H|[17;02H|[17;41H|[18;02H|[18;41H|[19;02H|[19;41H|[20;02H|[20;41H|[21;02H|[21;41H|[22;02H|[22;41H|[09;11H Welcome to FreeBSD [11;05H1. [1m[37m[40mB[0m[37m[40moot Multi user [1m[37m[40m[Enter][0m[37m[40m[12;05H2. Boot [1m[37m[40mS[0m[37m[40mingle user[13;05H3. [1m[37m[40mEsc[0m[37m[40mape to loader prompt[14;05H4. [1m[37m[40mR[0m[37m[40meboot[15;05H5. [1m[37m[40mC[0m[37m[40mons: Serial[16;05H[17;05HKernel:[18;05H/-\|/-\|/-6. [0m[32m[40mkernel[0m[37m[40m (1 of 1)[19;05H[20;05HOptions:[21;05H7. Boot [1m[37m[40mO[0m[37m[40mptions[22;05H[25;01H[24;04HAutoboot in 0 seconds. [Space] to pause [25;01HLoading kernel...
+\|/boot/kernel/kernel text=0x318 text=0xad9688 /-\|/-text=0x28d9c8 \data=0x16f8f8 |data=0x0+0x2c2000 0x8+0x166728+0x8+0x190c69/
+Loading configured modules...
+-/boot/entropy size=0x1000
+/etc/hostid size=0x25
+Using DTB provided by EFI at 0x47feb000.
+\Loading splash ok
+Loading shutdown splash ok
+

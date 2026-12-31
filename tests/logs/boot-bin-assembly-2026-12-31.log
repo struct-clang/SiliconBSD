@@ -1,0 +1,19 @@
+SiliconBSD — boot.bin assembly record (2026-12-31)
+===================================================
+Inputs:
+  m1n1.bin:       5046272 bytes  85bf608682fb0d1e59e87b91ababffecb27ad287bebcfe18894e3cd92dbeb68d
+  u-boot-nodtb:   698072 bytes   70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9
+  Apple DTBs:     51 files (scripts/build-dtb-all.sh, Asahi Linux tree)
+  target board:   t8103-j313.dtb 70043 bytes  75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+
+Command: sh scripts/build-boot-bin.sh
+Result:
+  boot.bin: 9604294 bytes
+  sha256:   8696e451e07296772e10f21164b6d0d58d50929c34ac5e8a58949684e0512e09
+  validated: 51 DTBs + gzip(698072 -> 328658 bytes) + m1n1(5046272 bytes)
+  validated: U-Boot ARM64 Image header image_size=0x11c110 >= file size=0xaa6d8
+
+Full manifest: tests/logs/boot-bin-manifest-2026-12-31.txt
+Static scanner/ESP validation: tests/logs/boot-chain-static-2026-12-31.log
+Status: host artifact assembled and payload structure validated.
+Not installed to any ESP/disk; not booted in a VM or on physical hardware.

@@ -62,7 +62,7 @@ are GPL-2.0-only are either ported as a clearly separated GPL-2.0 kernel
 module (source published) or reimplemented natively from documented hardware
 behaviour. Final decision per driver is recorded in `docs/DRIVER_AUDIT.md`.
 
-## 3. Host tooling versions (measured 2026-12-28)
+## 3. Host tooling versions (measured 2026-12-28, boot-asset tools added 2026-12-30)
 
 | Tool | Version |
 |---|---|
@@ -77,3 +77,8 @@ behaviour. Final decision per driver is recorded in `docs/DRIVER_AUDIT.md`.
 | mtools | 4.0.50 |
 | Git | 2.54.0 (Apple Git-157) |
 | xz | 5.8.4 |
+| GNU make (Homebrew) | 4.4.1 as `gmake` |
+| SWIG | 4.5.1 |
+| pkgconf | 3.0.11 |
+| Rust (local `build/toolchain/rust`) | rustc/cargo 1.101.0; target `aarch64-unknown-none-softfloat` |
+| dtc | Homebrew 1.8.1 (no FP literals) and U-Boot bundled `dtc` 1.7.2-g52f07dcc (accepts Asahi FP literals) |

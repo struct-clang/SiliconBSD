@@ -48,7 +48,7 @@ else
         drivers/rtc drivers/hwmon drivers/nvmem drivers/spi drivers/hid \
         drivers/gpu/drm/apple drivers/gpu/drm/asahi drivers/soc/apple \
         drivers/cpufreq drivers/pmdomain/apple drivers/mailbox \
-        arch/arm64/boot/dts/apple include
+        arch/arm64/boot/dts/apple include include/dt-bindings
 fi
 
 echo

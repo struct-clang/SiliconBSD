@@ -1,6 +1,6 @@
 # SiliconBSD — Architecture
 
-Status: living document, last reviewed 2026-12-28.
+Status: living document, last reviewed 2026-12-31.
 This describes the intended architecture and the reasons for the key design
 decisions. Only the parts marked **implemented** exist today; everything else
 is planned.
@@ -39,7 +39,7 @@ Project/
 ├── docs/                     research, audits, build/test/install docs
 ├── platform/
 │   ├── apple-silicon/        SoC-family definitions, hardware notes
-│   ├── m1/                   MacBook Air M1 (j274 / T8103) specifics
+│   ├── m1/                   MacBook Air M1 (j313 / T8103) specifics
 │   ├── device-tree/          DT fragments/overlays and DT helper scripts
 │   └── firmware/             firmware provenance/manifest handling (no blobs)
 ├── boot/
@@ -120,6 +120,160 @@ Open item: exact DT source for FreeBSD. Asahi's Linux DTBs describe the
 hardware; FreeBSD's FDT bus ignores unknown nodes. Where U-Boot hands over its
 own DT (with EFI/chosen fixups), verify `cpu-release-addr`, `/chosen/stdout-path`,
 `/chosen/simple-framebuffer` and reserved-memory entries.
+
+### 3.1 Measured FreeBSD loader/kernel FDT handoff (QEMU `virt`, 2026-12-31)
+
+Validated in `make vm-fdt` (`scripts/vm_fdt_test.py`,
+`tests/logs/vm-fdt-15.2.log`) using a QEMU-generated `virt` DTB and
+`acpi=off` — this proves the FreeBSD plumbing, not Apple hardware or an
+Apple DT:
+
+1. EDK2 exposes the DTB through the EFI configuration table (`FDT_TABLE_GUID`,
+   `stand/efi/fdt/efi_fdt.c`). With `-dtb` but ACPI left on, the QEMU EDK2
+   build did not expose it to the loader (FreeBSD booted via ACPI); with
+   `-M virt,acpi=off` the table is present.
+2. `loader.efi` prints `Using DTB provided by EFI at 0x47def000.` and
+   `fdt_setup_fdtp()` selects it; `stand/common/metadata.c` copies the FDT
+   into kernel metadata as `MODINFOMD_DTBP` and passes the pointer.
+3. The arm64 kernel's `try_load_dtb()` installs it as the OFW FDT. Device
+   attach then runs through `ofwbus0` → `simplebus0` (plus direct OFW
+   children): `psci0`, `cpulist0`, GICv3, `generic_timer0`, PL011 `uart0`
+   and `pcib0`/`pci0: <OFW PCI bus>`, with `acpi_count=0`. If both ACPI and
+   FDT are available, `bus_probe()` prefers ACPI unless `kern.cfg.order`
+   (kernel env / loader tunable) orders `fdt` first.
+4. The QEMU DTB must match the VM topology (`-smp`, `-m`, accelerator);
+   a mismatched DTB makes EDK2's `FdtPciHostBridgeLib` assert before boot.
+
+On Apple hardware the same loader/kernel path is expected once U-Boot
+publishes the DT via EFI; the remaining unknowns are the Apple DT fixups and
+whether U-Boot/EDK2 handoff exposes the FDT without disabling ACPI (or whether
+`kern.cfg.order="fdt"` is needed). Those require hardware validation with
+explicit user approval.
+
+### 3.2 Apple boot-chain handoff details from source (not yet booted)
+
+Source review of the pinned m1n1 (`90426cc`) and Asahi U-Boot (`b33034a`)
+trees establishes the following; none of it has been observed on Apple
+hardware yet.
+
+* **m1n1 EL and payload jump.** m1n1 enters at EL2 (or drops EL3→EL1) and
+  calls `next_stage.entry(...)` directly at its own EL (`src/main.c`); it
+  does not drop to EL1 for U-Boot. U-Boot's
+  `arch/arm/mach-apple/board.c:board_fdt_blob_setup()` takes its control DT
+  from `fw_dtb_pointer` (the DT prepared/passed by m1n1), and
+  `ft_board_setup()` early-returns only when `current_el() == 1`. On a
+  normal MacBook Air M1 standalone boot (`iBoot -> m1n1 -> U-Boot`), U-Boot
+  therefore most likely runs at EL2 and executes its DT fixups; the exact EL
+  must be confirmed from a hardware log.
+* **U-Boot `/chosen/stdout-path` rewrite.** `ft_board_setup()` rewrites
+  `/chosen/stdout-path` to `/chosen/framebuffer` when all of these hold: not
+  at EL1 (not under the m1n1 hypervisor), a keyboard device exists, the
+  `stdout` env contains `vidconsole` (Apple's `mac.env` default is
+  `vidconsole,serial`), and `/chosen/framebuffer` is enabled. FreeBSD's
+  `uart_bus_fdt.c:uart_cpu_fdt_probe()` would then follow a non-serial
+  `stdout-path` and not select a UART console. **Mitigation:** set
+  `hw.fdt.console="/soc/serial@235200000"` in `/boot/loader.conf`; the loader
+  exports it as `kenv` (`stand/common/modinfo.c:md_copyenv()`) and
+  `uart_cpu_fdt_probe()` checks that variable first. Measured on QEMU `virt`
+  with a rewritten `stdout-path` in `make vm-fdt-console`
+  (`tests/logs/vm-fdt-console-15.2.log`): the override restores the PL011
+  console, while without it the loader hands off the DT but the kernel emits
+  no serial banner (`vm-fdt-console-negative-15.2.log`). This is console
+  selection logic only, not an Apple DT/hardware check.
+* **U-Boot EFI FDT exposure.** In `lib/efi_loader/efi_helper.c:efi_install_fdt()`,
+  `CONFIG_GENERATE_ACPI_TABLE` selects the ACPI path (DT ignored except for
+  memory reservation). In the built `apple_m1_defconfig`,
+  `build/uboot/u-boot.cfg` has `CONFIG_SUPPORT_ACPI 1` but **no**
+  `CONFIG_ACPI` and **no** `CONFIG_GENERATE_ACPI_TABLE`, so U-Boot should
+  copy the FDT, call `image_setup_libfdt()`, carve out DT reservations and
+  install `efi_guid_fdt` in the EFI configuration table. FreeBSD's loader
+  reads that table (T12). This still needs confirmation on Apple hardware.
+* **m1n1 framebuffer and reservations.** With m1n1's display/framebuffer
+  support enabled, `kboot.c:dt_set_fb()` fills the existing
+  `/chosen/framebuffer` node (Asahi DTB `apple,simple-framebuffer`,
+  `simple-framebuffer`) with `reg`, `width`, `height`, `stride` and `format`
+  (`x8r8g8b8`, `x2r10g10b10` or `r5g6b5`), and deletes `status`. It also
+  creates `/reserved-memory/framebuffer@<base>` (compatible `framebuffer`,
+  `no-map`); the ISP heap is filled only if ISP is initialized. FreeBSD
+  `simplefb` requires an enabled direct `/chosen` child with those
+  properties, and `fdt_common.c` only excludes `/reserved-memory` children
+  that have both `no-map` and `reg`. FreeBSD's `vt_simplefb` attach with a
+  synthetic equivalent of this node was validated in QEMU `virt`
+  (`make vm-simplefb`, T16: `VT(simplefb): resolution 1280x800`,
+  `/dev/ttyv0`, no ACPI; `tests/logs/vm-simplefb-15.2.log`). The real
+  Apple display framebuffer from m1n1 still requires hardware validation.
+* **U-Boot image format for m1n1.** `apple_m1_defconfig` enables
+  `CONFIG_LINUX_KERNEL_IMAGE_HEADER`, so m1n1's scanner identifies the
+  decompressed U-Boot as a kernel by the `ARMd` magic at offset 0x38 and
+  `load_kernel()` asserts `size <= image_size`. U-Boot must be linked with
+  GNU ld rather than FreeBSD `ld.lld`: `ld.lld` mis-linked the
+  `.bss ADDR(.rela.dyn) (OVERLAY)` script (`.bss` at address 0) and emitted
+  `image_size=0x80000` for a 695,136-byte image; GNU ld 2.44 places `.bss` at
+  the `.rela.dyn` overlay address and emits `image_size=0x11c110` for a
+  698,072-byte image. `scripts/build-boot-bin.sh` and
+  `scripts/validate-boot-artifacts.py` check this host-side (T17), but the
+  image has not been handed from m1n1 to U-Boot yet.
+* **First physical boot limits.** FreeBSD 15.2 has no Apple ANS2 storage
+  driver (and no Apple PCIe/DWC3/USB driver yet), so a native boot can at
+  best load `loader.efi`/kernel from a firmware-readable ESP and then will
+  not find a root filesystem (expected `mountroot` panic). Standalone
+  m1n1/U-Boot also have no host-side serial console; the m1n1 proxy/hypervisor
+  can provide a USB virtual UART, while a standalone boot only exposes the
+  internal display (`simplefb`). The RAM-root ESP image in §3.3 removes the
+  root-storage dependency in principle by preloading a small root image from
+  the ESP; it is validated only under QEMU `virt`. A physical console/root
+  strategy and a recovery plan must be settled before any hardware test.
+
+### 3.3 RAM-root bring-up image (QEMU-validated 2026-12-31)
+
+To make a first native diagnostic boot independent of Apple storage, the
+bring-up image is a self-contained ESP with a RAM root (host-side artifact;
+nothing installed to a Mac):
+
+```
+ESP (GPT, FAT32, 128 MiB host-side image)
+  /EFI/BOOT/BOOTAA64.EFI      FreeBSD 15.2 loader.efi
+  /boot/kernel/kernel         FreeBSD 15.2 arm64 GENERIC (locally built)
+  /boot/root.img              32 MiB UFS2 image (makefs -t ffs -o version=2)
+  /boot/loader.conf           mdroot_load/type/name + vfs.root.mountfrom +
+                              hw.fdt.console + kern.cfg.order="fdt"
+  /boot/lua/*.lua             Lua loader scripts
+  /boot/defaults/loader.conf  loader defaults
+  /m1n1/boot.bin              Apple variant only (m1n1 + DTBs + U-Boot)
+```
+
+Boot flow: `loader.efi` parses `loader.conf`, loads the kernel, then loads
+`/boot/root.img` with type `md_image`. The kernel's built-in `md(4)` driver
+(`std.arm64` has `options MD_ROOT`, `FFS`, `MSDOSFS`; `std.dev` has
+`device md`) registers the preloaded module as `/dev/md0`, and
+`vfs.root.mountfrom="ufs:/dev/md0"` mounts it as `/` (the test shows it
+mounted read-only). `root.img` contains:
+
+* `/sbin/init` — static PID 1 built from `boot/freebsd/bringup/init.c`
+  (mounts `devfs` on `/dev`, opens `/dev/console`, prints
+  `SILICONBSD_BRINGUP_READY`, runs `/rescue/sh -i` in a loop, handles
+  SIGUSR1/SIGUSR2/SIGINT for halt/poweroff/reboot; no `rc.d`, no network);
+* `/rescue/rescue` — FreeBSD static multi-call rescue binary with symlinks
+  for the applets the shell needs (sh, mount, df, dmesg, kenv, sysctl, ...).
+
+Two variants are built by `scripts/build_native_image.py`:
+
+* **QEMU `virt`:** `hw.fdt.console="/pl011@9000000"`, no Apple payload.
+  `make vm-bringup` boots it under `-M virt,acpi=off -dtb <QEMU DTB>` and
+  verifies the full chain (`tests/logs/vm-bringup-15.2.log`, T15):
+  loader `Using DTB provided by EFI`, `ofwbus0`/PL011 console with no ACPI,
+  `md0: Preloaded image </boot/root.img>`, read-only `/dev/md0` root,
+  static init and rescue shell commands, clean `poweroff`.
+* **Apple `j313`:** `hw.fdt.console="/soc/serial@235200000"` and
+  `/m1n1/boot.bin` added. **Host-side only; not booted in a VM or on a Mac
+  and not installed anywhere.** `make check-boot` verifies its GPT/FAT32
+  contents, `loader.conf` values and that `/m1n1/boot.bin` matches the
+  current `boot.bin` (which embeds the apple,j313 DTB selected by m1n1 and
+  the GNU-ld U-Boot with a valid ARM64 Image header). It exists to have a hash-verified artifact
+  ready for an approved physical test. Remaining unknowns are firmware
+  access to the ESP FAT partition, the actual m1n1/U-Boot DT fixups and
+  serial node path, and display output; none of this is validated by the
+  QEMU `virt` test, which uses a QEMU DT and PL011 UART.
 
 ---
 

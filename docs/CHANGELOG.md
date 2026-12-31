@@ -3,6 +3,373 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
+## [Unreleased] — 2026-12-31 (Milestone 2: boot-chain audit — GNU ld U-Boot + static validator)
+
+### Added
+
+* `scripts/validate-boot-artifacts.py` / `make check-boot` — host-only
+  static validator (`L1`) for the assembled `boot.bin` and both RAM-root ESP
+  images. It emulates m1n1's payload scanner: walks `m1n1.bin + 51 Apple DTBs
+  + gzip(U-Boot)`, selects the DTB whose root compatible is `apple,j313`
+  (`t8103-j313.dtb`, 70,043 bytes, model `Apple MacBook Air (M1, 2020)`),
+  decompresses U-Boot, and enforces the m1n1 `load_kernel()` check
+  `size <= image_size` plus ARM64 Image `ARMd` magic. It also verifies each
+  ESP's protective MBR, primary/backup GPT headers and CRCs, single EFI
+  System Partition at LBA 2048..262110, FAT32 contents (loader, kernel,
+  RAM root, defaults, all 16 Lua files), `/boot/loader.conf` values
+  (including variant `hw.fdt.console`), `/m1n1/boot.bin` presence/hash only
+  in the Apple variant, and consistency with `native-bringup-manifest.txt`.
+  Log: `tests/logs/boot-chain-static-2026-12-31.log` (T17).
+* `tests/logs/uboot-gnu-ld-inspect-2026-12-31.log` — FreeBSD VM serial
+  inspection of the GNU-ld-linked U-Boot ELF (`readelf` sections/symbols,
+  GNU ld 2.44, `_kernel_size_le_lo32=0x11c110`, `__bss_start=0x9c110`,
+  `__bss_end=0x9f4f0`).
+
+### Fixed
+
+* **U-Boot `ld.lld` link produced an image m1n1 cannot load.** The earlier
+  695,136-byte `u-boot-nodtb.bin` (SHA-256 `6f2d94ad…61f2`) had its ARM64
+  Image header `image_size=0x80000` (< file size `0xa9b60`); m1n1
+  `payload.c:load_kernel()` asserts `size <= kernel->image_size`. FreeBSD
+  `ld.lld` also mis-linked U-Boot's `.bss ADDR(.rela.dyn) (OVERLAY)` script
+  (`.bss` at address 0, `__bss_start=0`). `scripts/uboot_vm_build.py` now
+  installs `aarch64-none-elf-binutils` in the build VM, links with
+  `LD=/usr/local/bin/aarch64-none-elf-ld` (GNU ld 2.44), and rejects any
+  uploaded image whose `image_size < file size` or missing `ARMd` magic.
+  `scripts/build-boot-bin.sh` performs the same header check on its
+  U-Boot input.
+* Rebuilt `u-boot-nodtb.bin` / `u-boot.bin`: 698,072 bytes, SHA-256
+  `70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9`,
+  `image_size=0x11c110 >= 0xaa6d8`; GNU ld honoured the BSS overlay
+  (`.bss` at `.rela.dyn` address `0x9c110`, `__bss_end=0x9f4f0`,
+  `_end=0xaa6d8`). `u-boot.dtb` unchanged (52,320 bytes, SHA-256
+  `1f608438…f9b4`).
+* Rebuilt `boot.bin`: 9,604,294 bytes, SHA-256
+  `8696e451e07296772e10f21164b6d0d58d50929c34ac5e8a58949684e0512e09`
+  (51 DTBs + gzip(698,072 → 328,658 bytes) + m1n1 5,046,272 bytes).
+  Rebuilt both host-side ESP images and refreshed
+  `tests/logs/native-bringup-manifest.txt`: `root.img`
+  `a0445664…548d` (hash varies with in-image timestamps),
+  `esp-qemu-virt.img` `0f759b14…47a5`, `esp-apple-j313.img`
+  `b59628ea…714e`.
+
+### Verified
+
+* GNU-ld U-Boot build in the FreeBSD 15.2 arm64 VM: **PASS** `rc=0`;
+  artifacts, compile log and ELF inspection archived
+  (`tests/logs/uboot-vm-build-2026-12-31.log`,
+  `uboot-build-2026-12-31.log`, `uboot-gnu-ld-inspect-2026-12-31.log`).
+  Compile/link and static validation only — U-Boot still not booted.
+* `make check-boot`: **PASS** (T17) — payload scanner emulation selected
+  `apple,j313`, U-Boot gzip/header checks passed, both ESP images passed
+  GPT/FAT32/loader.conf/content checks, manifest hashes matched
+  (`tests/logs/boot-chain-static-2026-12-31.log`).
+* Re-ran `make vm-bringup` on the rebuilt `esp-qemu-virt.img`: **PASS**
+  (`rc=0`, QEMU `virt` FDT-only boot through loader → kernel → `/dev/md0`
+  root → `SILICONBSD_BRINGUP_READY` → `/rescue/sh`; `tests/logs/vm-bringup-15.2.log`).
+  The Apple `esp-apple-j313.img` remains **host-side only, not booted or
+  installed**; no Apple hardware or boot configuration was touched.
+
+## [Unreleased] — 2026-12-31 (Milestone 2/4: vt(4) simplefb validated with synthetic framebuffer DT)
+
+### Added
+
+* `scripts/vm_simplefb_test.py` / `make vm-simplefb` — QEMU `virt` test of
+  FreeBSD's upstream `vt_simplefb`: dumps a matching QEMU DTB, adds a
+  synthetic `/chosen/framebuffer@70000000` node (compatible
+  `apple,simple-framebuffer`, `simple-framebuffer`; 1280x800, stride 5120,
+  format `x8r8g8b8`; `reg` 0x70000000+4 MiB) and a matching
+  `/reserved-memory/framebuffer@70000000` `no-map` region — the shape m1n1
+  `kboot.c:dt_set_fb()` produces — and boots a disposable disk copy with
+  `-M virt,acpi=off -dtb <modified DTB>`.
+* `docs/TESTING.md` T16 + transcript entry; duplicate `make check-dtb`
+  paragraph removed; roadmap/README/hardware matrix/architecture updated.
+
+### Verified
+
+* `vt(4)`/simplefb attach in QEMU `virt` (**PASS**, T16): synthetic
+  framebuffer properties confirmed with `fdtget`; loader reports
+  `Using DTB provided by EFI at 0x47def000.`; kernel logs
+  `VT(simplefb): resolution 1280x800`, creates `/dev/ttyv0` and
+  `/dev/ttyv1`, keeps `ofwbus0` + PL011 `uart0` console, `acpi_count=0`,
+  and no longer logs `VT: init without driver.`; guest powers off cleanly.
+  **Synthetic QEMU `virt` DT only** — proves FreeBSD's simplefb probe/init
+  path, not the Apple DCP/display framebuffer, m1n1's real fixup, or an
+  Apple display.
+
+## [Unreleased] — 2026-12-31 (Milestone 2: RAM-root ESP bring-up image validated in QEMU virt)
+
+### Added
+
+* `boot/freebsd/bringup/init.c` — static PID 1 for a RAM-root diagnostic
+  environment: mounts `devfs`, attaches `/dev/console`, prints
+  `SILICONBSD_BRINGUP_READY`, runs `/rescue/sh -i` on the console and
+  restarts it; handles SIGUSR1/SIGUSR2/SIGINT to call
+  `reboot(RB_HALT/RB_POWEROFF/RB_AUTOBOOT)` so guest `poweroff` works. Not
+  a general `init(8)` (no `rc.d`, networking or other mounts).
+* `boot/freebsd/bringup/build-rootfs.sh` — in-VM build of the 32 MiB UFS2
+  RAM root with `cc -static`, `/rescue/rescue` + applet symlinks and
+  `makefs -t ffs -o version=2 -B little`.
+* `scripts/build_native_image.py` / `make native-image` — host-side
+  orchestrator using two disposable VM snapshots: builds `root.img` in the
+  official base VM, exports `/boot/defaults/loader.conf` and `/boot/lua`,
+  downloads `/boot/kernel/kernel` (verified SHA-256 `402af02a…d50b3`) and
+  `/boot/loader.efi` from the build VM, and assembles two 128 MiB GPT/FAT32
+  ESP images with `mtools` and a Python GPT writer:
+  `esp-qemu-virt.img` and `esp-apple-j313.img` (the latter also contains
+  `/m1n1/boot.bin`, `hw.fdt.console="/soc/serial@235200000"`).
+  Artifacts stay in git-ignored `build/native-bringup/`; small manifest at
+  `tests/logs/native-bringup-manifest.txt`.
+* `scripts/vm_bringup_test.py` / `make vm-bringup` — dumps a matching QEMU
+  `virt` DTB, boots the QEMU ESP with `-M virt,acpi=off -dtb ...` (raw disk)
+  and verifies EDK2 → `loader.efi` → locally built kernel → preloaded
+  `md_image` `/boot/root.img` as `/dev/md0` (mounted read-only) → static
+  init → `/rescue/sh`; checks FDT attach (`ofwbus0`, PL011 console, no
+  `acpi0`), `kenv` values, `md0` preloaded line, shell commands and clean
+  guest `poweroff`. Log: `tests/logs/vm-bringup-15.2.log`.
+* `docs/INSTALLATION.md` rewritten for the current state: VM usage,
+  RAM-root bring-up artifact/layout, what QEMU proves vs. does not prove,
+  recovery prerequisites and staged physical bring-up plan (approval
+  required); `docs/TESTING.md` T15 + reproduction/logs; `docs/ARCHITECTURE.md`
+  §3.3; `docs/BUILDING.md` §7.1; `docs/ROADMAP.md`, `README.md`,
+  `docs/HARDWARE_SUPPORT.md`, `boot/README.md` updated.
+
+### Fixed
+
+* `scripts/vm_serial.py`: added `disk_format` parameter for raw images and
+  made `sendline()` return `send()`'s status.
+
+### Verified
+
+* RAM-root ESP bring-up in QEMU `virt` with a QEMU DTB and `acpi=off`
+  (**PASS**, T15): loader reports `Using DTB provided by EFI at
+  0x47def000.`; kernel attaches `ofwbus0`, GICv3 and PL011 `uart0` console
+  with no ACPI; `md0: Preloaded image </boot/root.img>` (33,554,432 bytes);
+  `Trying to mount root from ufs:/dev/md0 []...`; root mounted read-only;
+  static init prints `SILICONBSD_BRINGUP_READY`; `/rescue/sh` runs
+  `sysctl`, `kenv` (shows `hw.fdt.console="/pl011@9000000"`,
+  `kern.cfg.order="fdt"`, `vfs.root.mountfrom="ufs:/dev/md0"`), `mount`,
+  `df`, `ls`, `dmesg` and `echo userland-ok`; `poweroff` reaches clean
+  shutdown (`Uptime: 17s`). Manifest records kernel `402af02a…d50b3`,
+  `root.img` `a7ab6b4f…510e` (rebuilt after the init shutdown-handler
+  change), `loader.efi` `2b8e2ce0…ae9e`, QEMU image `97355955…5b2f` and
+  Apple image `53f5fd5a…689e`.
+* **Not verified:** the Apple `esp-apple-j313.img` was assembled on the host
+  only — it has not been booted in a VM or on a Mac, has not been installed
+  to an ESP, and the m1n1/U-Boot chain, Apple DT handoff, Apple UART node,
+  storage, display and input remain untested on hardware.
+
+## [Unreleased] — 2026-12-31 (Milestone 2: FDT console override validated; handoff source audit)
+
+### Added
+
+* `scripts/vm_fdt_console_test.py` / `make vm-fdt-console` — simulates
+  Asahi U-Boot `ft_board_setup()` rewriting `/chosen/stdout-path` from the
+  UART to a non-serial node by editing a QEMU `virt` DTB
+  (`/pl011@9000000` → `/pl031@9010000`); boots disposable disk copies with
+  and without `hw.fdt.console="/pl011@9000000"` in `/boot/loader.conf`.
+  Logs: `tests/logs/vm-fdt-console-15.2.log` (override PASS: kenv set,
+  `ofwbus0` + PL011 `uart0` console, `acpi_count=0`) and
+  `tests/logs/vm-fdt-console-negative-15.2.log` (no override: loader hands
+  off DT, kernel emits no serial banner). QEMU `virt` only.
+* `docs/ARCHITECTURE.md` §3.2 and `docs/RESEARCH.md` §5–6 — source-confirmed
+  Apple handoff details: m1n1 jumps to payload at its own EL; U-Boot
+  `ft_board_setup()` rewrite conditions; `apple_m1_defconfig` has no
+  `CONFIG_GENERATE_ACPI_TABLE` (verified in `build/uboot/u-boot.cfg`), so
+  `efi_install_fdt()` should expose the m1n1-provided FDT via EFI config
+  table; m1n1 `dt_set_fb()` framebuffer/reserved-memory behavior; physical
+  first-boot console/root-storage limitations.
+
+### Verified
+
+* `hw.fdt.console` override in QEMU `virt` with a rewritten `stdout-path`
+  (**PASS**, T14 in `docs/TESTING.md`): override reaches kernel `kenv` and
+  restores the PL011 UART console; negative control reaches loader DT
+  handoff without kernel serial output. This proves FreeBSD console
+  selection logic, not the Apple `/soc/serial@235200000` path or hardware.
+
+## [Unreleased] — 2026-12-31 (Milestone 2: U-Boot built, boot.bin assembled)
+
+### Added
+
+* `scripts/check-apple-dtb.sh` / `make check-dtb` — static preflight of Apple
+  DTBs for FreeBSD requirements (`preboot`/`ready` stages); validates serial
+  alias/`stdout-path`, `/chosen` simple-framebuffer node, spin-table CPUs,
+  memory, `no-map` reserved memory, AIC/pinctrl/watchdog. Preflight PASS on
+  `t8103-j313.dtb`, synthetic ready PASS, negative check for U-Boot's
+  `stdout-path=/chosen/framebuffer` rewrite; log
+  `tests/logs/apple-dtb-preflight-2026-12-31.log`. Static check only.
+* `scripts/vm_fdt_test.py` / `make vm-fdt` — QEMU `virt` FDT handoff test:
+  dumps a matching QEMU DTB, configures a disposable copy of the FreeBSD
+  15.2 base image, boots with `-M virt,acpi=off -dtb ...`, and verifies
+  `Using DTB provided by EFI`, `ofwbus0`, `simplebus0`, GICv3, PL011 UART
+  on `ofwbus0`, OFW PCI and zero ACPI devices.
+* `tests/logs/vm-fdt-15.2.log` — captured serial log of the FDT boot test.
+* `scripts/build-dtb-all.sh` / `make dtbs` — compile all 51 Apple Mac DTBs
+  (`t6*`, `t81*`; old iPhone/T2 SoCs excluded) from the pinned Asahi Linux
+  tree into `build/dt/apple/`.
+* `tests/logs/uboot-vm-build-2026-12-31.log` +
+  `tests/logs/uboot-build-2026-12-31.log` — U-Boot build record (FreeBSD VM
+  facts, attempt/fix history, artifact hashes, complete compile log).
+* `tests/logs/boot-bin-assembly-2026-12-31.log` +
+  `tests/logs/boot-bin-manifest-2026-12-31.txt` — `boot.bin` inputs, hashes
+  and manifest of all embedded Apple DTBs.
+
+### Verified
+
+* FreeBSD `loader.efi` + 15.2 arm64 `GENERIC` kernel FDT handoff in QEMU
+  `virt` (**PASS**, `tests/logs/vm-fdt-15.2.log`): loader reported
+  `Using DTB provided by EFI at ...`; kernel attached `ofwbus0` /
+  `simplebus0`, `psci0`, `cpulist0`, GICv3, `generic_timer0`, PL011 `uart0`
+  (console 115200), `pcib0` + `pci0: <OFW PCI bus>`, and virtio-net via
+  OFW PCI; `acpi_count=0`. Test uses a QEMU-generated `virt` DTB, not an
+  Apple DT. Findings: QEMU's DTB must match the `-smp`/`-m`/accelerator
+  topology (mismatch makes EDK2 `FdtPciHostBridgeLib` assert); `-dtb` with
+  ACPI enabled still leaves FreeBSD on ACPI, so `acpi=off` is required to
+  exercise the EFI FDT table path.
+* Source review of FreeBSD 15.2 `uart_bus_fdt.c`, `fdt_common.c`,
+  `machdep.c` and Asahi U-Boot `b33034a` `arch/arm/mach-apple/board.c`
+  found three Apple DT handoff details: (1) FreeBSD `simplefb` needs a direct
+  `/chosen` child compatible with `simple-framebuffer` and enabled with
+  `reg`/`width`/`height`/`stride`/`format`; (2) U-Boot `ft_board_setup()`
+  can rewrite `/chosen/stdout-path` to `/chosen/framebuffer` when a keyboard
+  is present and not under m1n1 (EL1) — FreeBSD then needs
+  `hw.fdt.console="/soc/serial@235200000"` or an `fdt` fixup to keep the UART
+  console; (3) FreeBSD excludes only `/reserved-memory` children with both
+  `no-map` and `reg`, while non-`no-map` reservations rely on the EFI memory
+  map. Not yet verified on hardware.
+* Asahi U-Boot `b33034a` `apple_m1_defconfig` built in a FreeBSD
+  15.2-RELEASE arm64 VM (**PASS** `rc=0`): `u-boot-nodtb.bin` /
+  `u-boot.bin` 695,136 bytes SHA-256
+  `6f2d94ad8e8407949d486becb791a886be90e5a67d889b3916f5f32e26c661f2`,
+  `u-boot.dtb` 52,320 bytes SHA-256
+  `1f60843880303d1cfa6555bf75fe0ba1cabed00800d1fb5b3531b5ddeda4f9b4`.
+  Compile/link only — U-Boot has not been booted.
+* `boot.bin` assembled with real U-Boot (`scripts/build-boot-bin.sh`):
+  9,609,367 bytes SHA-256
+  `4904c5bbc0bad8802318c6d4a2df769c06f4c75975f76637fc66e7b8ad21b8e3`;
+  payload stream validated (m1n1 prefix + 51 DTBs + gzip round-trip).
+  Host artifact only — not installed to an ESP/disk and not booted.
+
+### Fixed
+
+* `scripts/uboot_vm_build.py`: install `gmake swig pkgconf bison flex
+  gnutls bash` in the VM; add `KCFLAGS=-idirafter\ /usr/include` for
+  FreeBSD's `stdbool.h`; override `CLANG_FLAGS=--target=aarch64-linux-gnu`
+  so clang uses its integrated assembler instead of missing
+  `aarch64-linux-gnu-as`.
+* `scripts/build-boot-bin.sh`: select Apple Mac DTBs (`t6*`/`t81*`) and
+  require `t8103-j313.dtb` for the default DTB directory.
+
+### Status
+
+* Milestone 2 in progress: boot assets build deterministically, are
+  structurally validated, and the FreeBSD `loader.efi`/kernel FDT attach
+  path is validated in QEMU `virt` with a QEMU DTB. Next: Apple DT fixup
+  and handoff details, then boot-chain documentation. Physical hardware
+  testing still requires explicit user approval.
+
+## [Unreleased] — 2026-12-31 (Milestone 1 complete: world + install + VM boot)
+
+### Verified
+
+* Clean `make -j4 buildworld` in the FreeBSD 15.2-RELEASE arm64 VM:
+  **PASS** `rc=0`, make time 5527 s (~92 min), 293,267 log lines.
+  `buildkernel`: make time 386 s (~401 s wall), 50,042 lines.
+  Complete logs (11 MB / 74 MB) archived under git-ignored
+  `build/vm/raw-logs/`; sizes and SHA-256 in
+  `tests/logs/freebsd-15.2-build-logs-summary.txt`.
+* `make installworld installkernel KERNCONF=GENERIC` in the disposable build
+  VM: **PASS** `rc=0` with `ALLOW_PKGBASE_INSTALLWORLD=yes
+  ALLOW_PKGBASE_INSTALLKERNEL=yes` (the official VM image is
+  pkgbase-installed; first attempt was blocked by FreeBSD's safety check,
+  documented in `vm-build-session-install.log`).  Kernel install took 9 s.
+* Rebooted into the locally built kernel:
+  `FreeBSD 15.2-RELEASE GENERIC`, `/boot/kernel/kernel` SHA-256
+  `402af02a8e2491568586bd9710363adcc93e76f154b3fea8cfe70f0b5b7d50b3`
+  (19,073,968 bytes) equals `/usr/obj/usr/src/arm64.aarch64/sys/GENERIC/kernel`
+  (`vm-artifact-verify-15.2.log`).
+* Snapshot boot of the installed build disk (`make vm-test`): **PASS**
+  (`vm-test-15.2.log`).
+
+### Fixed
+
+* `scripts/freebsd_vm_build.py`: `--allow-pkgbase` flag for the disposable
+  build VM; corrected object path `arm64.aarch64` in `collect_facts()`;
+  post-reboot facts use `sysctl -n hw.model`/`hw.ncpu`/`uname -m`.
+* `Makefile`: `install` passes `--allow-pkgbase`; `vm-test`/`vm-smoke` use
+  `sysctl -n hw.model` instead of nonexistent `hw.model` command.
+* `tests/logs/freebsd-15.2-build-facts.txt` rewritten from actual VM
+  evidence after the auto-exported file missed the kernel hash fields.
+
+### Status
+
+* Milestone 1 acceptance criteria met (reproducible build env, unmodified
+  kernel + world build, bootable qcow2 build VM image boots locally built
+  FreeBSD, serial logs captured, docs+infra in Git).  Remaining optional:
+  minimal clean image and raw export.
+* Milestone 2 in progress: m1n1 + Apple DTBs built on host; U-Boot built
+  in a FreeBSD VM (see entry above).
+
+## [Unreleased] — 2026-12-30 (Milestone 1 clean rebuild + Milestone 2 host assets)
+
+### Added
+
+* `scripts/build-dtb.sh` — compile Apple board DTBs from Asahi Linux or FreeBSD
+  DTS sources with the C preprocessor + dtc; verifies `/chosen/stdout-path`
+  and `/chosen/framebuffer` compatibility. Built `t8103-j313.dtb` (MacBook
+  Air M1 2020, board J313 / MacBookAir10,1) from both sources; hashes and
+  details in `tests/logs/host-boot-assets-build-2026-12-30.log`.
+* `scripts/uboot_vm_build.py` — build Asahi U-Boot (`apple_m1_defconfig`) in
+  a fresh FreeBSD 15.2 arm64 VM from a pinned `git archive`; uploads
+  `u-boot-nodtb.bin`, `u-boot.bin`, Apple DTBs and facts (not run yet).
+* `tests/logs/vm-fsck-recovery-summary.log` and recovery/repair session logs
+  documenting UFS corruption after host sleep and the clean-disk recovery.
+* Host tooling documented in `docs/UPSTREAM.md`: gmake 4.4.1, SWIG 4.5.1,
+  pkgconf 3.0.11, rustc/cargo 1.101.0 in local `build/toolchain/rust`,
+  Rust target `aarch64-unknown-none-softfloat`, dtc notes.
+
+### Verified
+
+* m1n1 (`90426cc`) built on macOS host with Homebrew LLVM 23.1.6 + rustc
+  1.101.0: `m1n1.bin` 5,046,272 bytes sha256
+  `85bf608682fb0d1e59e87b91ababffecb27ad287bebcfe18894e3cd92dbeb68d`.
+  Host build only; not booted on hardware.
+* Asahi Linux `t8103-j313.dts` compiled to 70,043-byte DTB sha256
+  `75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d`;
+  FreeBSD 15.2 imported DTS compiled to 39,232-byte DTB sha256
+  `ca9aeeb3c57105a27eb129c81e06a5e46c7a4a754a1dbf1da199ae4696aba75f`.
+  Note: `t8103-j274` is Mac mini M1; MacBook Air M1 is `t8103-j313`
+  (corrected across docs).
+* Clean unmodified FreeBSD 15.2 arm64 `GENERIC` kernel build in VM: `rc=0`,
+  ~401 s (previous run: ~432 s).
+* QEMU `virt`/HVF host-sleep incident documented: UFS root fsck recovery,
+  zero-byte `.depend.*` failure on resume, `/usr/obj` wiped and clean rebuild
+  started 2026-12-30 under `caffeinate -dimsu`.
+
+### Added (boot asset helpers, continued)
+
+* `scripts/build-m1n1.sh` — reproducible host m1n1 build (local rustup
+  toolchain + Homebrew LLVM), copies/hashes `m1n1.bin` to
+  `build/boot-assets/`.
+* `scripts/build-boot-bin.sh` — assemble and validate
+  `m1n1.bin + Apple Silicon DTBs + gzip(u-boot-nodtb.bin)` -> `boot.bin`
+  with manifest; tested with a synthetic U-Boot payload only.
+* `Makefile` targets `m1n1`, `dtb`, `uboot-vm`, `boot-bin`;
+  `docs/BUILDING.md` §7 documents the boot-asset workflow.
+
+### Changed
+
+* `scripts/fetch-upstream.sh` sparse checkout now also includes
+  `include/dt-bindings` for the Asahi Linux tree.
+* Board ID corrections for MacBook Air M1 (`j313`) in README/architecture/
+  driver audit/hardware support/research/testing docs.
+
+### Pending at that time (completed 2026-12-31 for world/install/vm-test)
+
+* Clean `buildworld`, `installworld/installkernel` + reboot, log export and
+  final `make vm-test`; U-Boot build in FreeBSD VM (still running).
+
 ## [Unreleased] — 2026-12-28 (Milestone 0–1)
 
 ### Added
@@ -79,6 +446,9 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   Apple-specific FreeBSD drivers have been exercised on a Mac.
 * `src.txz` is verified against the release `MANIFEST` because
   `CHECKSUM.SHA256` for 15.2-RELEASE does not list it.
-* `simplefb`/`vt_simplefb` is not in arm64 `GENERIC` (needs
-  `options vt_simplefb`); FreeBSD `loader.efi` obtains the DTB from the UEFI
-  `FDT_TABLE_GUID` config table. Both verified from source.
+* ~~`simplefb`/`vt_simplefb` is not in arm64 `GENERIC` (needs
+  `options vt_simplefb`)~~ **(corrected 2026-12-31)**:
+  `sys/arm64/conf/std.dev` contains `device vt_simplefb` and arm64 `GENERIC`
+  includes `std.dev`, so stock 15.2 `GENERIC` already has `vt_simplefb`.
+  FreeBSD `loader.efi` obtains the DTB from the UEFI `FDT_TABLE_GUID`
+  config table (verified from source and in QEMU `make vm-fdt`).

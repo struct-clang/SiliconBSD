@@ -1,7 +1,7 @@
 # SiliconBSD — Hardware Support Matrix
 
-Last updated: 2026-12-28.
-Target machine: **MacBook Air (M1, 2020)** — Apple M1 (`T8103`), board `j274`.
+Last updated: 2026-12-31.
+Target machine: **MacBook Air (M1, 2020)** — Apple M1 (`T8103`), board `j313`.
 
 ## Status vocabulary
 
@@ -28,13 +28,14 @@ Every item uses exactly one of the project status categories:
 
 | Component | Status | Evidence / notes |
 |---|---|---|
-| Unmodified FreeBSD 15.2 arm64 kernel + world build | Compiles | Built in build VM (`tests/logs/freebsd-15.2-buildkernel.log`, `freebsd-15.2-buildworld.log`) |
+| Unmodified FreeBSD 15.2 arm64 kernel + world build | Tested in VM | Built in build VM (PASS `rc=0`; `tests/logs/freebsd-15.2-build-facts.txt`, `tests/logs/freebsd-15.2-build-logs-summary.txt`) |
 | FreeBSD 15.2 arm64 boot in UEFI VM (QEMU `virt`, EDK2) | Tested in VM | `tests/logs/vm-boot-15.2-smoke.log` |
 | Boot of locally built kernel in VM | Tested in VM | `tests/logs/vm-build-session.log` + `freebsd-15.2-installed-facts.txt` |
-| Boot chain iBoot → m1n1 → U-Boot → `loader.efi` → FreeBSD kernel on M1 | Researching | Boot flow documented in `docs/RESEARCH.md` §6, `docs/ARCHITECTURE.md` §3; **not constructed or tested yet** |
+| Boot chain iBoot → m1n1 → U-Boot → `loader.efi` → FreeBSD kernel on M1 | In development | m1n1, 51 Apple DTBs, GNU-ld Asahi U-Boot and `boot.bin` built/validated (`tests/logs/uboot-vm-build-2026-12-31.log`, `boot-bin-assembly-2026-12-31.log`); `make check-boot` statically validates m1n1 scanner DTB selection (`apple,j313`), U-Boot gzip/ARM64 header `image_size`, both ESP GPT/FAT contents and `loader.conf` (`tests/logs/boot-chain-static-2026-12-31.log`); boot flow documented in `docs/RESEARCH.md` §6, `docs/ARCHITECTURE.md` §3; **not booted in a VM or on M1** |
 | Physical boot on MacBook Air M1 | Not tested on physical hardware | Requires explicit user approval and recovery plan |
-| DT handoff with `cpu-release-addr` / `/chosen/stdout-path` / reserved-memory | Researching | FreeBSD code audited (`stand/efi/loader`, `mp_machdep.c`); needs verification on real DT + U-Boot |
-| FDT bus attach in FreeBSD kernel | Compiles | Upstream arm64 FDT support in 15.2 |
+| DT handoff with `cpu-release-addr` / `/chosen/stdout-path` / reserved-memory | Researching | FreeBSD code audited (`stand/efi/loader`, `mp_machdep.c`, `uart_bus_fdt.c`, `fdt_common.c`); `scripts/check-apple-dtb.sh` preflights preboot/ready DTBs (`tests/logs/apple-dtb-preflight-2026-12-31.log`). Found U-Boot may rewrite `stdout-path` to `/chosen/framebuffer`; FreeBSD fallback is `hw.fdt.console`. Needs real post-m1n1/U-Boot DT + hardware boot |
+| FDT bus attach in FreeBSD kernel | Tested in VM | `make vm-fdt` (QEMU `virt` DTB, `acpi=off`): loader `Using DTB provided by EFI`, kernel `ofwbus0`/`simplebus0`, GICv3, PL011, generic timer, OFW PCI, zero ACPI devices (`tests/logs/vm-fdt-15.2.log`). Proves FreeBSD FDT plumbing with a QEMU DT; not an Apple DT |
+| Self-contained RAM-root ESP bring-up image (no disk root) | Tested in VM | `make native-image` + `make vm-bringup`: EDK2 → `loader.efi` → locally built kernel → preloaded `/boot/root.img` as `/dev/md0` (read-only) → static init + `/rescue/sh` in QEMU `virt` with `acpi=off`; `tests/logs/vm-bringup-15.2.log`, `tests/logs/native-bringup-manifest.txt`. QEMU `virt` only; Apple variant with `hw.fdt.console="/soc/serial@235200000"` and `/m1n1/boot.bin` built host-side only, statically checked by `make check-boot`, not booted or installed |
 
 ## 2. Core SoC blocks (present upstream in FreeBSD 15.2, compiled in GENERIC via `std.apple`)
 
@@ -66,7 +67,7 @@ Every item uses exactly one of the project status categories:
 
 | Component | Status | Notes |
 |---|---|---|
-| Internal display (text TTY) | Not implemented | Plan: `simple-framebuffer` handed over by m1n1/U-Boot → FreeBSD `vt(4)`/`simplefb` (exists in 15.2, not yet wired or tested with synthetic DT) |
+| Internal display (text TTY on M1 hardware) | Not implemented | Upstream `vt_simplefb` (in 15.2 arm64 GENERIC via `std.dev`) attaches in QEMU `virt` with a synthetic `/chosen/framebuffer` + reserved-memory `no-map` DT (`make vm-simplefb`, T16, `tests/logs/vm-simplefb-15.2.log`); not validated with m1n1's real fixup or Apple DCP/display |
 | Internal display (GPU accelerated) | Not implemented | AGX GPU — future, see `docs/GPU_ROADMAP.md` |
 | Internal keyboard | Not implemented | SPI + SPI-HID → `hidbus`/`hkbd`; external USB keyboard is the fallback once USB works |
 | Internal trackpad | Not implemented | SPI-HID multitouch; `hmt` exists for HID multitouch |
@@ -91,11 +92,27 @@ Every item uses exactly one of the project status categories:
 * The locally built kernel boots when installed into the VM root
   (`uname -v` shows the locally built date; `/boot/kernel/kernel` SHA-256
   matches the built artifact).
+* A self-contained ESP with loader, kernel and a preloaded UFS2 `md_image`
+  RAM root boots under QEMU `virt` with FDT only (`acpi=off`), mounts
+  `/dev/md0` read-only, and reaches a static bring-up init and `/rescue/sh`
+  without any disk root partition.
+* FreeBSD's `vt_simplefb` driver probes and initialises a synthetic
+  `/chosen/framebuffer` node in a QEMU DTB (1280x800, x8r8g8b8) and creates
+  `/dev/ttyv0`, while the PL011 console and OFW bus stay active and ACPI is
+  absent (synthetic DT, not Apple display).
 
 **Not proven by VM logs**
 
 * Anything about Apple M1 hardware: AIC, UART clock, watchdog, GPIO, DART,
   ANS2, PCIe, USB, DCP/display, keyboard/trackpad, SMC, Wi-Fi, GPU.
-* That the m1n1/U-Boot/macOS-boot-container boot chain works with FreeBSD.
-* That FreeBSD's `simplefb` works on Apple display framebuffers.
+* That the m1n1/U-Boot/macOS-boot-container boot chain works with FreeBSD
+  (U-Boot compiled in a FreeBSD VM and `boot.bin` was assembled/validated,
+  but neither was executed).
+* That FreeBSD's `simplefb` works on Apple display framebuffers or with
+  m1n1's actual post-DCP framebuffer node (the VM test uses a synthetic
+  node in a QEMU DT).
+* That the RAM-root ESP image boots through the Apple firmware/m1n1/U-Boot
+  chain, that `hw.fdt.console="/soc/serial@235200000"` reaches a UART on
+  Apple hardware, or that the Apple variant's `/m1n1/boot.bin` is loadable
+  from the ESP.
 * That any driver binds on real Apple hardware.

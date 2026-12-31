@@ -1,0 +1,76 @@
+SiliconBSD — Asahi U-Boot FreeBSD-VM build record (2026-12-31)
+===============================================================
+Status: PASS (compile/link with GNU ld; NOT booted in a VM or on hardware)
+Upstream: AsahiLinux/u-boot b33034a515a068381c4aa28831fb709e91300cd1
+Config: apple_m1_defconfig
+Source archive: build/uboot-src/u-boot-src-b33034a.tar.gz
+  sha256: 5fbe5f50a69cc12238cfb76c93c6ad16b5118a21ff63c2cded909a5ab7ed9a88
+Build host: FreeBSD 15.2-RELEASE arm64 VM under QEMU/HVF
+  (copy of official base image, grown to 12 GiB; /root/uboot-build)
+Linker: GNU ld (GNU Binutils) 2.44 from pkg aarch64-none-elf-binutils
+  (host post-link check requires ARM64 Image header image_size >= binary size)
+
+Command:
+  cd Project
+  python3 scripts/uboot_vm_build.py --mem 2048 --cpus 2 --jobs 2
+  (make uboot-vm uses MEM/CPUS/JOBS defaults from Makefile)
+
+Attempt history:
+  1. FAIL rc=2: bison not found (installed bison/flex via pkg).
+  2. FAIL rc=2: clang could not find stdbool.h under -nostdinc
+     (fixed by KCFLAGS=-idirafter /usr/include).
+  3. FAIL rc=2: host tool mkeficapsule needs gnutls (installed gnutls).
+  4. FAIL rc=2: clang -no-integrated-as invoked missing aarch64-linux-gnu-as
+     (fixed by overriding CLANG_FLAGS=--target=aarch64-linux-gnu so clang
+     uses its integrated assembler).
+  5. FAIL rc=2: a U-Boot make rule ran 'env bash' (installed bash).
+  6. PASS rc=0 with FreeBSD ld.lld: 695,136-byte binary SHA-256
+     6f2d94ad8e8407949d486becb791a886be90e5a67d889b3916f5f32e26c661f2.
+     Later boot-chain audit found the ARM64 Image header image_size was
+     0x80000 < 0xa9b60 file size.  m1n1 payload.c:load_kernel() asserts
+     size <= image_size, so this image could not be loaded by m1n1.
+     ld.lld had also placed .bss at address 0 (__bss_start=0,
+     __bss_end=0x33f0) instead of at the .rela.dyn overlay address.
+  7. PASS rc=0 with GNU ld (aarch64-none-elf-binutils): 698,072-byte binary
+     SHA-256 70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9.
+     ARM64 Image header image_size=0x11c110 >= 0xaa6d8; U-Boot linker
+     overlay honoured (.bss at 0x9c110 = .rela.dyn address, __bss_end
+     0x9f4f0, _end 0xaa6d8).  Post-link host validator enforces the m1n1
+     size assertion.  Symbol/section evidence:
+     tests/logs/uboot-gnu-ld-inspect-2026-12-31.log.
+
+Guest facts:
+15.2-RELEASE
+FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE releng/15.2-n286809-188a89823921 GENERIC arm64
+---
+-rwxr-xr-x  1 root wheel 698072 Dec 31 09:01 /root/uboot-build/u-boot-nodtb.bin
+-rwxr-xr-x  1 root wheel 698072 Dec 31 09:01 /root/uboot-build/u-boot.bin
+---
+SHA256 (/root/uboot-build/u-boot-nodtb.bin) = 70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9
+SHA256 (/root/uboot-build/u-boot.bin) = 70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9
+SHA256 (/root/uboot-build/u-boot.dtb) = 1f60843880303d1cfa6555bf75fe0ba1cabed00800d1fb5b3531b5ddeda4f9b4
+---
+SHA256 (/root/uboot-src.tar.gz) = 5fbe5f50a69cc12238cfb76c93c6ad16b5118a21ff63c2cded909a5ab7ed9a88
+
+Artifact sizes and sha256 (verified on host):
+  u-boot-nodtb.bin           698072 bytes  70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9
+  u-boot.bin                 698072 bytes  70b1abfa802e30962b607d42393e559c423e603965c7387f2299beb9fed4a2a9
+  u-boot.dtb                  52320 bytes  1f60843880303d1cfa6555bf75fe0ba1cabed00800d1fb5b3531b5ddeda4f9b4
+  uboot-apple-dtbs.tar.gz    311335 bytes  1cc0b80e00e52da52c6b46fe205c64e8eacad0a3294226ac33622e5f384bd05f
+
+Host post-link validation (scripts/uboot_vm_build.py):
+  u-boot-nodtb.bin: ARM64 Image magic ARMd at 0x38;
+    image_size=0x11c110 >= file size=0xaa6d8
+  u-boot.bin:       ARM64 Image magic ARMd at 0x38;
+    image_size=0x11c110 >= file size=0xaa6d8
+
+U-Boot bundled Apple DTBs:
+  uboot-apple-dtbs.tar.gz contains 94 *.dtb files from the U-Boot build
+  (upstream Linux Apple DT sources inside U-Boot).
+  t8103-j313.dtb in that tarball differs from the Asahi Linux DTB compiled
+  by scripts/build-dtb.sh (different upstream tree/revision).
+
+Full U-Boot compile log: tests/logs/uboot-build-2026-12-31.log
+Boot test status: not booted in a VM or on physical hardware.
+  u-boot.bin == u-boot-nodtb.bin here (u-boot.dtb is uploaded separately);
+  boot.bin embeds gzip(u-boot-nodtb.bin) as m1n1 stage-2 payload.

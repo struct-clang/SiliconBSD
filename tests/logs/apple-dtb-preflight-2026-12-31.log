@@ -1,0 +1,100 @@
+SiliconBSD — Apple DTB preflight validation log
+Date: 2026-12-31 (local)
+Host: Darwin 27.2.0 arm64 Apple M1
+Scope: static validation of the Asahi t8103-j313 (MacBook Air M1, 2020) DTB
+       against FreeBSD 15.2 arm64 requirements read from source.
+       NOT a hardware capture; m1n1/U-Boot have not been booted.
+
+========================================================================
+1. Preboot DTB: build/dt/t8103-j313.dtb (Asahi tree, post-dtc)
+========================================================================
+DTB:   build/dt/t8103-j313.dtb
+stage: preboot
+size:  70043 bytes
+sha256: 75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+
+root compatible: apple,j313 apple,t8103 apple,arm-platform
+model:           Apple MacBook Air (M1, 2020)
+ok:    compatible contains apple,t8103
+ok:    compatible contains apple,j313
+ok:    serial0 -> /soc/serial@235200000 (apple,s5l-uart, status okay)
+stdout-path:     serial0 -> /soc/serial@235200000
+ok:    /chosen/stdout-path resolves to serial0 (/soc/serial@235200000)
+ok:    simple-framebuffer node: /chosen/framebuffer@0 (apple,simple-framebuffer simple-framebuffer)
+NOTE:  /chosen/framebuffer@0 is a preboot placeholder (status 'disabled', reg '0 0 0 0'); m1n1 fills reg/width/height/stride/format and removes status at boot
+NOTE:  8 CPU nodes, 8 with placeholder cpu-release-addr=0 (m1n1 fills at boot)
+ok:    /memory@800000000 reg = 8 0 2 0
+NOTE:  /reserved-memory/isp-heap@0 is a preboot placeholder filled by m1n1 only if the ISP heap is initialized
+NOTE:  /reserved-memory: FreeBSD only excludes children with 'no-map' + reg from fdt_foreach_reserved_mem(); other reservations rely on the EFI memory map
+ok:    AIC: /soc/interrupt-controller@23b100000 (apple,t8103-aic)
+ok:    pinctrl: /soc/pinctrl@23c100000 (apple,t8103-pinctrl)
+ok:    watchdog: /soc/watchdog@23d2b0000 (apple,t8103-wdt)
+
+PASS (preboot): 0 warning(s)
+
+========================================================================
+2. Negative check: U-Boot ft_board_setup rewrite simulation
+========================================================================
+Asahi U-Boot b33034a arch/arm/mach-apple/board.c:ft_board_setup() rewrites
+/chosen/stdout-path to /chosen/framebuffer when a keyboard is found and
+the stdout env contains vidconsole (unless running at EL1 under m1n1).
+Simulated on a copy of the synthetic filled fixture:
+  fdtput -t s <copy> /chosen stdout-path /chosen/framebuffer
+DTB:   /tmp/t8103-j313-ubootout.dtb
+stage: ready
+size:  70124 bytes
+sha256: 329818d36add2b12eab1bd1271f42fc11ad56797e74b9969daf786514d7326b1
+
+root compatible: apple,j313 apple,t8103 apple,arm-platform
+model:           Apple MacBook Air (M1, 2020)
+ok:    compatible contains apple,t8103
+ok:    compatible contains apple,j313
+ok:    serial0 -> /soc/serial@235200000 (apple,s5l-uart, status okay)
+stdout-path:     /chosen/framebuffer -> /chosen/framebuffer
+ERROR: /chosen/stdout-path points to non-serial /chosen/framebuffer ('apple,simple-framebuffer simple-framebuffer'); FreeBSD uart_cpu_fdt_probe would find no serial console. Restore 'serial0' or set hw.fdt.console="/soc/serial@235200000".
+ok:    simple-framebuffer node: /chosen/framebuffer@0 (apple,simple-framebuffer simple-framebuffer)
+ok:    /chosen/framebuffer@0 format 'x8r8g8b8' supported by FreeBSD simplefb
+ok:    8 CPU nodes use spin-table with non-zero cpu-release-addr
+ok:    /memory@800000000 reg = 8 0 2 0
+ok:    /reserved-memory/isp-heap@0 (no-map) reg = 8 10000000 0 100000
+NOTE:  /reserved-memory: FreeBSD only excludes children with 'no-map' + reg from fdt_foreach_reserved_mem(); other reservations rely on the EFI memory map
+ok:    AIC: /soc/interrupt-controller@23b100000 (apple,t8103-aic)
+ok:    pinctrl: /soc/pinctrl@23c100000 (apple,t8103-pinctrl)
+ok:    watchdog: /soc/watchdog@23d2b0000 (apple,t8103-wdt)
+
+FAIL (ready): 1 error(s), 0 warning(s)
+Expected: FAIL because FreeBSD uart_cpu_fdt_probe would not pick a UART.
+Remediation: keep stdout-path=serial0 (fdt fixup) or set
+  hw.fdt.console="/soc/serial@235200000" in /boot/loader.conf.
+
+========================================================================
+3. Synthetic 'ready' fixture (validator logic only — NOT m1n1 output)
+========================================================================
+Constructed from build/dt/t8103-j313.dtb with dtc decompile/recompile
+(padding 8192) and fdtput: framebuffer reg/width/height/stride/format,
+status removed; CPU cpu-release-addr set to 0 0x12345000;
+reserved-memory/isp-heap@0 reg set to 0x8 0x10000000 0 0x100000.
+Values are synthetic placeholders to exercise the 'ready' checks only.
+DTB:   /tmp/t8103-j313.dtb
+stage: ready
+size:  70112 bytes
+sha256: 9145fb6ab040d4e49706e5b6aead6c06b1e7f4e18b7e6f5f316d2ab21e1cb94f
+
+root compatible: apple,j313 apple,t8103 apple,arm-platform
+model:           Apple MacBook Air (M1, 2020)
+ok:    compatible contains apple,t8103
+ok:    compatible contains apple,j313
+ok:    serial0 -> /soc/serial@235200000 (apple,s5l-uart, status okay)
+stdout-path:     serial0 -> /soc/serial@235200000
+ok:    /chosen/stdout-path resolves to serial0 (/soc/serial@235200000)
+ok:    simple-framebuffer node: /chosen/framebuffer@0 (apple,simple-framebuffer simple-framebuffer)
+ok:    /chosen/framebuffer@0 format 'x8r8g8b8' supported by FreeBSD simplefb
+ok:    8 CPU nodes use spin-table with non-zero cpu-release-addr
+ok:    /memory@800000000 reg = 8 0 2 0
+ok:    /reserved-memory/isp-heap@0 (no-map) reg = 8 10000000 0 100000
+NOTE:  /reserved-memory: FreeBSD only excludes children with 'no-map' + reg from fdt_foreach_reserved_mem(); other reservations rely on the EFI memory map
+ok:    AIC: /soc/interrupt-controller@23b100000 (apple,t8103-aic)
+ok:    pinctrl: /soc/pinctrl@23c100000 (apple,t8103-pinctrl)
+ok:    watchdog: /soc/watchdog@23d2b0000 (apple,t8103-wdt)
+
+PASS (ready): 0 warning(s)
