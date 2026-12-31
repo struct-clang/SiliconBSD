@@ -13,7 +13,8 @@ drivers/soc/
 ├── apple_sart/               DMA address filter (apple_sart.ko)
 ├── apple_mailbox/            ASC/M3 coprocessor mailbox (apple_mailbox.ko)
 ├── apple_rtkit/              RTKit coprocessor IPC core (apple_rtkit.ko)
-└── apple_pmgr/               PMGR power-state/reset controller (apple_pmgr.ko)
+├── apple_pmgr/               PMGR power-state/reset controller (apple_pmgr.ko)
+└── apple_dart/               DART IOMMU foundation (apple_dart.ko)
 ```
 
 | Module | Hardware | Source | Status |
@@ -22,6 +23,7 @@ drivers/soc/
 | `apple_mailbox` | `apple,asc-mailbox-v4`, `apple,t8015-asc-mailbox`, `apple,m3-mailbox-v2` 64+32-bit FIFO mailbox | Port of Asahi Linux `drivers/soc/apple/mailbox.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
 | `apple_rtkit` | RTKit IPC core on top of `apple_mailbox` (ANS2, DCP, ACIO, SEP) | Port of Asahi Linux `drivers/soc/apple/rtkit.c` + `rtkit-internal.h` + `rtkit-crashlog.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
 | `apple_pmgr` | `apple,t8103-pmgr-pwrstate`, `apple,pmgr-pwrstate` power-state/reset registers inside the PMGR syscon/simple-mfd block | Port of Asahi Linux `drivers/pmdomain/apple/pmgr-pwrstate.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
+| `apple_dart` | `apple,t8103-dart`, `apple,t8103-usb4-dart`, `apple,t6000-dart`, `apple,t8110-dart` DART IOMMU (bypass/disable foundation only, no page tables yet) | Independent FreeBSD reimplementation from the hardware register interface documented by Asahi `drivers/iommu/apple-dart.c` (GPL-2.0-only; no code copied) | Compiles; module load/unload in VM; not hardware-tested |
 
 ## `apple_sart`
 
@@ -196,11 +198,81 @@ FreeBSD port adaptations and caveats:
   attach-time power-on calls have **not executed** because those DT nodes are
   absent in QEMU `virt`, and domains are not powered off on detach (no
   refcounting).  Load order for module testing is `apple_pmgr`, `apple_sart`,
-  `apple_mailbox`, `apple_rtkit`; `MODULE_DEPEND` pulls in `apple_pmgr` for
-  SART/mailbox even if loaded individually; unload in reverse.
-* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T24, log
-  `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`; T23 original PMGR
-  log `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt` has no
+  `apple_mailbox`, `apple_rtkit`, `apple_dart`; `MODULE_DEPEND` pulls in
+  `apple_pmgr` for SART/mailbox/DART even if loaded individually; unload in
+  reverse.
+* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T24/T25,
+  logs `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log` and
+  `tests/logs/drivers-vm-build-dart-2026-12-31.log`; T23 original PMGR log
+  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt` has no
   Apple PMGR `simple-mfd` node, so probe/attach, syscon access, power-state
   transitions, parent recursion and the `hwreset` provider have never
-  executed; not hardware-tested.
+  executed; not hardware-tested.  `make check-dart`
+  (`tests/logs/dart-dtb-audit-2026-12-31.log`) is a separate static DTB
+  audit (T26), also not driver execution.
+
+
+## `apple_dart`
+
+`apple_dart` is a native FreeBSD driver for Apple DART IOMMU nodes,
+implemented from the documented register interface (it does not copy the
+GPL-2.0-only Linux `apple-dart.c` source; the Linux driver was used only as a
+register/behaviour reference).  It probes enabled `apple,t8103-dart`,
+`apple,t8103-usb4-dart`, `apple,t6000-dart` and `apple,t8110-dart` nodes,
+powers their PMGR `power-domains` through `apple_pmgr_power_on_consumer()`,
+maps the 16 KiB MMIO window, reads DART parameters, installs a shared fault
+IRQ handler that logs and clears translation faults, resets unlocked DARTs
+on attach/detach by writing TCR=0 on every stream (DMA blocked until bypass
+or translation is programmed), clearing old TTBRs/errors and setting the
+global stream-enable bits (as the reference reset does), and never changes
+translation configuration of a firmware-locked DART (`CONFIG_LOCK` bit 15 /
+T8110 `PROTECT` bit 0 `PROTECT_TTBR_TCR`; locked DARTs are only read and
+their fault status cleared).
+
+This first version is deliberately **bypass-first**: there is no IOMMU
+page-table code, no `iommu`/`busdma` integration, and no automatic consumer
+binding.  It exports `apple_dart_from_phandle()`, `apple_dart_enable_bypass()`
+and `apple_dart_disable_dma()` in `apple_dart.h`, plus per-device read-only
+sysctls (`dev.apple_dart.<unit>.{params1,params2,params3,params4,page_shift,
+ias,oas,streams,supports_bypass,four_level,locked}`) and a writable `bypass`
+sysctl (1 = program bypass on all streams, 0 = disable all streams; refused
+on locked DARTs or DARTs without bypass support).  A DART node has one stream
+map per `#iommu-cells` entry; consumers are not wired yet.
+
+Limitations / caveats:
+
+* **Bypass-only**: translation (TTBR/TCR programming, locked DART page-table
+  handoff, IOVA mapping, TLB invalidation of ranges) is not implemented.
+  A consumer that uses the bypass sysctl/API must ensure its DMA addresses
+  are acceptable to the DART and that no other user shares the DART.
+* **Live-system warning**: loading this module on hardware resets every
+  unlocked DART it attaches to and leaves every stream in TCR=0 (DMA
+  blocked) until bypass is enabled or a translation driver is added.  Do not
+  load it on a live system whose devices rely on those DARTs; it is not yet
+  safe as a generic loadable IOMMU driver.
+* `apple_dart` calls `apple_pmgr_power_on_consumer(dev)` during attach and
+  declares `MODULE_DEPEND(apple_dart, apple_pmgr, 1, 1, 1)`; domains are not
+  powered off on detach (no refcounting).  No clocks/resets are handled
+  beyond PMGR power.
+* The fault IRQ handler is an ithread; it logs via `ppsratecheck` and clears
+  the error status.  It has never run.
+* The pinned Asahi source match table contains only t8103, t8103-usb4,
+  t6000 and t8110 (no t6020 compatible); only those four are matched here.
+* **DTB static audit (T26)**: `make check-dart`
+  (`scripts/audit_dart_dtb.py`, log
+  `tests/logs/dart-dtb-audit-2026-12-31.log`) finds 22
+  `apple,t8103-dart` nodes in `t8103-j313.dtb`: 16 enabled, 6 disabled; all
+  have a 0x4000-byte MMIO window, an interrupt, `#iommu-cells` 1 or 5, and
+  no clocks/`apple,dma-range`.  14 enabled DARTs are direct `/soc`
+  simple-bus children (8 distinct PMGR pwrstate phandles, two DARTs without
+  `power-domains`); the other 2 enabled DARTs are nested under
+  `/soc/cio@...` ACIO nodes with no `simple-bus` compatible, so
+  `DRIVER_MODULE(apple_dart, simplebus, ...)` will not see them until an
+  ACIO/simple-bus bridge exists.  This is a host-side static check only, not
+  driver execution.
+* **No hardware path has executed**: QEMU `virt` has no DART or PMGR nodes,
+  so probe/attach, MMIO register reads, PMGR power-on, reset, IRQ delivery,
+  fault decoding and bypass programming are all untested.  Only compile +
+  `kldload`/`kldunload` in QEMU `virt` (T25, log
+  `tests/logs/drivers-vm-build-dart-2026-12-31.log`) and the static DTB
+  audit (T26) have run.

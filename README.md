@@ -36,7 +36,8 @@ firmware chain.
 > physical hardware, and nothing has been tested on physical Apple Silicon
 > hardware.** The first native Apple SoC kernel modules (`apple_sart` SART
 > DMA filter, `apple_mailbox` ASC/M3 coprocessor mailbox, `apple_rtkit`
-> RTKit IPC core and `apple_pmgr` PMGR power-state/reset controller) have
+> RTKit IPC core, `apple_pmgr` PMGR power-state/reset controller and
+> `apple_dart` bypass-first DART IOMMU foundation) have
 > been ported and compile/`kldload` in the FreeBSD VM (`make vm-drivers`,
 > QEMU `virt`, no matching FDT nodes present); they have not probed or
 > accessed Apple hardware and are not part of `GENERIC`. No installable
@@ -73,7 +74,8 @@ per-hardware matrix):
 | ASC/M3 mailbox (`apple_mailbox`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_mailbox/` (MIT option of Asahi `mailbox.c`); attach calls `apple_pmgr_power_on_consumer()` (unexecuted, no power-off on detach); `make vm-drivers` builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-2026-12-31.log` T20; reworked log `drivers-vm-build-rtkit-2026-12-31.log` T22; wiring log `drivers-vm-build-pmgr-wiring-2026-12-31.log` T24); no probe/MMIO/IRQ/FIFO, no runtime PM, not hardware-tested |
 | RTKit IPC core (`apple_rtkit`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_rtkit/` (MIT option of Asahi `rtkit.c`, `rtkit-crashlog.c`); protocol v11-v12, endpoints, power states, syslog/OSLOG/crashlog, taskqueue RX, cv completions; builds + `kldload`/`kldunload`s after mailbox in QEMU `virt` (`tests/logs/drivers-vm-build-rtkit-2026-12-31.log`, T22; combined T23/T24); no protocol/shmem/crash test, no own PMGR handling (consumer must power domains), `rtkit-helper`/consumers missing, not hardware-tested |
 | PMGR power states / reset (`apple_pmgr`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_pmgr/` (MIT option of Asahi `pmgr-pwrstate.c`); pwrstate on/off/status, auto-PM, min-state, force-disable/reset, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider, phandle/consumer helpers; builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-pmgr-2026-12-31.log`, T23); no PMGR node in VM so probe/register/power/reset unexecuted, `apple_sart`/`apple_mailbox` attach call the power helper (unexecuted; no power-off on detach), `apple-pmgr-misc.c` not applicable/not ported, not hardware-tested |
-| DART / `rtkit-helper` / PMGR consumers | Not implemented | Foundational SiliconBSD drivers and integration |
+| DART IOMMU (`apple_dart`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_dart/` independent BSD-2-Clause reimplementation (register reference: GPL-2.0-only Asahi `apple-dart.c`, no code copied); bypass/disable foundation only (no page tables/busdma), PARAMS/lock detection, unlocked reset, shared fault IRQ, exported bypass API and sysctls; builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-dart-2026-12-31.log`, T25); static `make check-dart` audit of `t8103-j313.dtb` (`tests/logs/dart-dtb-audit-2026-12-31.log`, T26) finds 22 DART nodes (16 enabled; 14 under `/soc` simple-bus, 2 nested under ACIO `cio@...` not reached by simplebus); loading on live hardware would reset unlocked DARTs and block their DMA until bypass/translation; no DART/PMGR node in VM so probe/MMIO/reset/IRQ/bypass unexecuted, not hardware-tested |
+| DART page tables / `rtkit-helper` / PMGR consumers | Not implemented | Foundational SiliconBSD drivers and integration (DART bypass-only module exists, T25/T26) |
 | Internal storage (Apple ANS2 NVMe) | Not implemented | Native driver required |
 | PCIe host bridge | Not implemented | Native driver required |
 | USB3 (DWC3 + ATC PHY) | Not implemented | Native glue + PHY driver required |

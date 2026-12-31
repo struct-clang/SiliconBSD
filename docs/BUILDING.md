@@ -473,20 +473,36 @@ Current modules:
   always-on, externally-clocked, multi-parent `power-domains` recursion,
   OFW `hwreset` provider and phandle/consumer helpers; no Linux `genpd`, no
   refcounting.  `apple-pmgr-misc.c` is not applicable to M1 and not ported.
-* `apple_sart` and `apple_mailbox` call `apple_pmgr_power_on_consumer(dev)`
-  during attach and declare `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`;
-  `apple_rtkit` is a library and relies on its consumers to power domains.
-  All four modules have only been compile/load-tested in QEMU `virt`,
-  which has no matching FDT nodes: the attach-time PMGR power-on calls,
-  probe/attach/MMIO/IRQ/FIFO behavior, RTKit protocol/shmem paths, PMGR
-  syscon/power/reset transitions and all hardware behavior remain untested.
-  Latest transcript: `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`
-  (T24; original PMGR log `drivers-vm-build-pmgr-2026-12-31.log`, T23).
+* `apple_dart` (`drivers/soc/apple_dart/`): bypass-first DART IOMMU
+  foundation for `apple,t8103-dart`, `apple,t8103-usb4-dart`,
+  `apple,t6000-dart` and `apple,t8110-dart`; independent BSD-2-Clause
+  reimplementation written from the hardware register interface (no code
+  copied from the GPL-2.0-only Asahi driver).  Implements parameter
+  discovery, PMGR power-on, lock detection, unlocked reset, shared fault IRQ
+  logging, bypass/disable API and sysctls; **no page tables, IOMMU framework
+  or busdma integration yet**.  Loading on a live system resets unlocked
+  DARTs and blocks DMA (TCR=0) on all matched streams until bypass or
+  translation is programmed.  `make check-dart` is a separate host-side DTB
+  audit (T26, no driver execution).
+* `apple_sart`, `apple_mailbox` and `apple_dart` call
+  `apple_pmgr_power_on_consumer(dev)` during attach and declare
+  `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; `apple_rtkit` is a library and
+  relies on its consumers to power domains.  All five modules have only been
+  compile/load-tested in QEMU `virt`, which has no matching FDT nodes: the
+  attach-time PMGR power-on calls, probe/attach/MMIO/IRQ/FIFO behavior,
+  RTKit protocol/shmem paths, PMGR syscon/power/reset transitions, DART
+  reset/fault/bypass paths and all hardware behavior remain untested.
+  Latest transcript: `tests/logs/drivers-vm-build-dart-2026-12-31.log`
+  (T25; earlier wiring log `drivers-vm-build-pmgr-wiring-2026-12-31.log`,
+  T24; original PMGR log `drivers-vm-build-pmgr-2026-12-31.log`, T23).
 
-This is **not** part of `GENERIC` yet; loading the module on an Apple machine
-would only register the driver (it will not match a node in QEMU `virt`).
-Do not install or load these modules on Apple hardware without an approved
-test plan (`docs/RECOVERY.md`, `docs/TESTING.md` §6).
+These modules are **not** part of `GENERIC` yet.  In QEMU `virt` loading
+only registers the drivers because no matching FDT nodes exist; on Apple
+hardware they would match real nodes and run all the unvalidated attach/MMIO
+paths (and `apple_dart` would reset unlocked DARTs and block their DMA until
+bypass/translation is programmed).  Do not install or load these modules on
+Apple hardware without an approved test plan (`docs/RECOVERY.md`,
+`docs/TESTING.md` §6).
 
 ## 8. Upstream reference checkouts
 

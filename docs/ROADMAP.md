@@ -110,7 +110,33 @@ docs + infrastructure.
     future PCIe/USB/DCP/ANS consumers; validate on physical hardware.
   * Not ported: `apple-pmgr-misc.c` (only t6000/t6020 compatibles, not M1)
     and cpufreq/cpuidle.
-- [ ] Native DART driver (bypass first, then page tables).
+- [~] Native DART driver (bypass first, then page tables).
+  * [x] Bypass/disable foundation `drivers/soc/apple_dart/`: independent
+    BSD-2-Clause reimplementation for `apple,t8103-dart`,
+    `apple,t8103-usb4-dart`, `apple,t6000-dart`, `apple,t8110-dart`;
+    parameter discovery, PMGR power-on, lock detection, unlocked reset,
+    shared fault IRQ handler, exported bypass/disable API and per-device
+    sysctls; no page tables or busdma/IOMMU integration yet. Builds and
+    `kldload`/`kldunload`s in QEMU `virt` (T25,
+    `tests/logs/drivers-vm-build-dart-2026-12-31.log`). **Compile + module
+    load/unload only**: no DART/PMGR node exists in VM, so probe/attach,
+    MMIO/PMGR/reset/IRQ/bypass paths are unexecuted; not hardware-tested.
+    Host-side static DTB audit `make check-dart` (T26,
+    `tests/logs/dart-dtb-audit-2026-12-31.log`) finds 22 `apple,t8103-dart`
+    nodes in `t8103-j313.dtb` (16 enabled, 6 disabled): 14 enabled are `/soc`
+    simple-bus children (8 distinct PMGR pwrstate phandles, 2 without
+    power-domains), 2 enabled are nested under ACIO `cio@...` nodes and are
+    not reachable by current simplebus attachment.  Loading the module on a
+    live system resets unlocked DARTs and blocks DMA (TCR=0) until bypass or
+    translation is programmed — do not load it on hardware with active DART
+    consumers yet.
+  * [ ] Add ACIO/simple-bus bridge or ofwbus attachment so the 2 nested USB4
+    `cio@.../iommu@a80000` DART nodes become devices; not done.
+  * [ ] DART page-table translation (T8020/T6000/T8110 formats, locked DART
+    handoff, TLB management), busdma/IOMMU integration and per-consumer
+    stream binding (ANS2, DCP, DWC3/PCIe); validate on hardware.
+  * [ ] Wire DART bypass into a first consumer (after PMGR/PMGR-domain and
+    SART/mailbox bring-up); not done.
 - [ ] Native Apple PCIe host driver (`apple,pcie`) exposing ECAM + MSI.
 - [ ] Native ANS2 storage driver (`apple,t8103-nvme-ans2`) read path in isolated VM test, then hardware read-only.
 - [ ] Native DWC3 glue (`apple,t8103-dwc3`) + ATC PHY for USB3 on Type-C ports; external USB keyboard/storage.

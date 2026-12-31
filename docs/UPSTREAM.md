@@ -64,7 +64,10 @@ behaviour. Final decision per driver is recorded in `docs/DRIVER_AUDIT.md`.
 Note: `apple-pmgr-misc.c` is dual-licensed in its SPDX header but declares
 `MODULE_LICENSE("GPL")` and only matches `apple,t6000-pmgr-misc` /
 `apple,t6020-pmgr-misc`; it is not applicable to the T8103 target and was not
-ported.
+ported. `drivers/iommu/apple-dart.c` is `GPL-2.0-only`; SiliconBSD's
+`drivers/soc/apple_dart/` is an independent BSD-2-Clause reimplementation
+written from the register interface (no code copied; the Asahi file is only
+a hardware/behaviour reference), and is currently bypass/disable-only.
 
 ## 3. Host tooling versions (measured 2026-12-28, boot-asset tools added 2026-12-30)
 

@@ -20,7 +20,7 @@ approach. "Status" uses the project status vocabulary (see README).
 | 4 | UART (serial console) | `tty/serial/samsung_tty.c` (s5l) | `sys/arm64/apple/exynos_uart.c` (`apple,s5l-uart`) | Already upstream | In upstream (not hardware-tested) |
 | 5 | Watchdog / reset | `drivers/watchdog/apple_wdt.c` | `sys/arm64/apple/apple_wdog.c` (`apple,wdt`) | Already upstream | In upstream (not hardware-tested) |
 | 6 | GPIO / pinctrl | `drivers/pinctrl/pinctrl-apple-gpio.c` | `sys/arm64/apple/apple_pinctrl.c` (`apple,pinctrl`) | Already upstream (no GPIO IRQs) | In upstream (not hardware-tested) |
-| 7 | DART IOMMU | `drivers/iommu/apple-dart.c` | none | Native FreeBSD driver (or bypass mode where allowed) | Not implemented |
+| 7 | DART IOMMU | `drivers/iommu/apple-dart.c` (GPL-2.0-only) | none | Native FreeBSD `apple_dart` module in `drivers/soc/apple_dart/` (independent reimplementation from register interface, no code copied); bypass/disable foundation only, no page tables, no busdma | Compiles; Tested in VM (module load/unload only) |
 | 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD driver reusing Asahi register knowledge + FreeBSD NVMe core | Not implemented |
 | 9 | PCIe host bridge | `drivers/pci/controller/pcie-apple.c` | `pci_host_generic_fdt.c` lacks `apple,pcie`; no Apple host driver | Native FreeBSD host driver (ECAM core + Apple init + MSI) | Not implemented |
 | 10 | USB3 / USB-C (DWC3 + ATC PHY) | `usb/dwc3/dwc3-apple.c`, `phy/apple/atc.c`, `dptx.c` | `dwc3.c` core + Rockchip/Allwinner glue; no ATC PHY | Native glue driver + USB PHY/Type-C work | Not implemented |
@@ -129,7 +129,49 @@ by this project.
   DCP, and DWC3. Until then, driver DMA must be physically contiguous or
   restricted to RAM the DART can access (check whether bypass is enabled by
   default from iBoot/m1n1 for each DART).
-* **Status**: Not implemented.
+* **Implemented (first stage)**: `drivers/soc/apple_dart/apple_dart.c/.h` /
+  `Makefile` — native FreeBSD module for `apple,t8103-dart`,
+  `apple,t8103-usb4-dart`, `apple,t6000-dart`, `apple,t8110-dart`.
+  Independent reimplementation written for FreeBSD from the hardware
+  register interface (the GPL-2.0-only Asahi `apple-dart.c` was used only as
+  a register/behaviour reference; no code is copied; project code
+  BSD-2-Clause).  Implements parameter discovery (PARAMS1/2; T8110 PARAMS3
+  VA/PA widths and PARAMS4 9-bit `NUM_SIDS`), PMGR power-on during attach
+  (`MODULE_DEPEND` on `apple_pmgr`, no power-off on detach), 16 KiB MMIO
+  validation, lock-bit detection (`CONFIG_LOCK` bit 15 on 0x60 /
+  T8110 `PROTECT` 0x200 bit 0 `PROTECT_TTBR_TCR`), unlocked-DART reset
+  (TCR=0 on all streams, all TTBR slots cleared, global stream-enable words
+  set, error cleared, TLB invalidated using T8020 `STREAM_COMMAND` or
+  T8110 per-stream `FLUSH_SID`), shared fault-IRQ ithread
+  (T8020/T6000/T8110 fault status/address/stream decoding, error clear,
+  `ppsratecheck` logging), bypass/disable exported API and per-device
+  sysctls.  Locked DARTs never have TCR/TTBR/protect written; their fault
+  IRQ handler still clears error status.  It does **not** implement page
+  tables, IOMMU/busdma attachment, per-consumer stream selection, or TLB
+  range invalidation yet.  Loading the module on a live system resets every
+  unlocked DART it attaches to and blocks DMA on all its streams (TCR=0)
+  until bypass/translation is programmed, so it is not yet safe to load on
+  hardware with active DART consumers.
+* **FreeBSD verification (T25/T26)**: builds with `-Werror` and
+  `kldload`/`kldunload`s as the fifth module in snapshot QEMU `virt` (T25,
+  log `tests/logs/drivers-vm-build-dart-2026-12-31.log`). **Compile +
+  module load/unload only**: QEMU `virt` has no DART/PMGR node, so
+  probe/attach, MMIO reads, PMGR power-on, reset, IRQ/fault handling and
+  bypass programming have never executed.  Host-side static DTB audit
+  `make check-dart` (`scripts/audit_dart_dtb.py`, T26, log
+  `tests/logs/dart-dtb-audit-2026-12-31.log`) inspects `t8103-j313.dtb`:
+  22 `apple,t8103-dart` nodes, 16 enabled / 6 disabled, all enabled
+  simple-bus DARTs have supported compatible, 0x4000 MMIO, interrupt,
+  `#iommu-cells` 1/5, no clocks/`apple,dma-range`; 14 enabled DARTs attach
+  under `/soc` simple-bus (8 distinct PMGR pwrstate phandles resolve with
+  0 cells; 2 have no power-domains), while 2 enabled DARTs are nested under
+  `/soc/cio@...` ACIO nodes and are **not** visible to
+  `DRIVER_MODULE(apple_dart, simplebus, ...)` until an ACIO/simple-bus
+  bridge exists.  No driver or hardware path was executed by this audit; no
+  hardware testing.
+* **Status**: Compiles; Tested in VM (module load/unload only) — bypass/disable
+  foundation; page tables, busdma/IOMMU integration and consumer binding not
+  implemented.
 
 ### 2.7 Internal storage — Apple ANS2 (Priority 2)
 
@@ -399,9 +441,10 @@ by this project.
     node exists in QEMU `virt`, so management messages, completions,
     buffer requests, endpoints, syslog/crashlog and crash paths have never
     executed; no hardware testing.
-* **Status**: SART, mailbox, RTKit core and PMGR pwrstate modules compile +
-  load in VM (no hardware test; PMGR/RTKit semantics unexercised); SMC, SPMI,
-  DART, cpufreq/cpuidle, `rtkit-helper` and all consumers not implemented.
+* **Status**: SART, mailbox, RTKit core, PMGR pwrstate and DART bypass
+  foundation modules compile + load in VM (no hardware test; PMGR/RTKit/DART
+  semantics unexercised); SMC, SPMI, DART page tables/busdma integration,
+  cpufreq/cpuidle, `rtkit-helper` and all consumers not implemented.
 
 ### 2.14 Networking
 
@@ -434,7 +477,7 @@ amd64) and by some in-tree Wi-Fi/Ethernet drivers.
 | Thunderbolt (`apple.c` + TB core) | Full Linux Thunderbolt/USB4/PCIe tunneling subsystem, RTKit | No | Not feasible now |
 | SPI + SPI-HID | spidev/spi core, HID core, HID-over-SPI | No | Native port on spibus/hidbus |
 | DCP | DRM/KMS, RTKit, backlight, iomfb | DRM not in base; ports DRM amd64-only | Not via LinuxKPI for TTY; simplefb handoff |
-| SMC/SPMI/PMGR | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk | Mostly absent; drivers are small | Native ports; PMGR pwrstate ported via MIT option (no genpd); SMC/SPMI remain |
+| SMC/SPMI/PMGR/DART | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk, iommu, io-pgtable | Mostly absent; drivers are small | Native ports; PMGR pwrstate ported via MIT option (no genpd); DART bypass/disable foundation reimplemented natively (no page tables yet); SMC/SPMI remain |
 | AGX GPU | DRM/GEM/scheduler/fence/ioctl + **Rust** kernel + firmware | DRM not on arm64; no kernel Rust in FreeBSD | See GPU_ROADMAP (long-term) |
 | Wi-Fi (brcmfmac) | cfg80211/mac80211 + firmware | `linuxkpi_wlan` exists in base (used for iwlwifi/mt76?) | Deferred; needs PCIe |
 
