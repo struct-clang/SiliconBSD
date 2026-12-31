@@ -61,7 +61,7 @@ Every item uses exactly one of the project status categories:
 | ANS2 internal NVMe storage | Not implemented | Native driver needed; Asahi `nvme/host/apple.c` is the register reference; FreeBSD `nvme(4)` core reusable |
 | PCIe host bridge (`apple,pcie`) | Not implemented | Generic ECAM driver cannot initialise the Apple controller alone |
 | USB3 / USB-C (DWC3 + ATC PHY) | Not implemented | FreeBSD has DWC3 core; Apple glue and ATC PHY not ported |
-| SMC (System Management Controller) | Not implemented | Needed for poweroff/reboot, RTC, sensors |
+| SMC (System Management Controller) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_smc/` core (MIT option of Asahi `macsmc.c`/`macsmc.h`): RTKit endpoint `0x20` init over mailbox, `sram` shared-memory mapping, key read/write/RW/enumeration/info, notifications logging, sysctls; builds and `kldload`/`kldunload`s after `apple_mailbox` in QEMU `virt` (T28). Static audit (T27) finds `/soc/smc@23e400000` with `smc`/`sram` windows and mailbox phandle, four unimplemented cells (gpio/reboot/hwmon/rtc); SMC node precedes mailbox sibling in DT order (no deferred probe; load mailbox first). No SMC/RTKit/mailbox node in VM; probe/MMIO/protocol/SRAM/sysctls unexecuted; atomic mode and cells not implemented; not hardware-tested |
 | SPMI controller + PMIC/regulators/battery | Not implemented | No SPMI bus in FreeBSD |
 | CPU frequency scaling (cpufreq) | Not implemented | PMGR based |
 

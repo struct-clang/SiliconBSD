@@ -296,13 +296,13 @@ until upstreamed.
 | `apple_wdog` | in 15.2 upstream | — | watchdog + reset |
 | `apple_pinctrl` | in 15.2 upstream | — | GPIO (IRQ support to add) |
 | `apple_pmgr` (power states / reset) | native out-of-tree module (`drivers/soc/apple_pmgr/`, MIT option of Asahi `pmgr-pwrstate.c`); **Compiles; Tested in VM (module load/unload only)** | syscon/hwreset (15.2 built-ins) | PMGR pwrstate on/off/status, auto-PM, min-state, force flags, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider and phandle/consumer helpers; no Linux genpd/refcounting; no PMGR node in VM, so probe/syscon/power/reset paths are unexercised; `apple_sart`/`apple_mailbox` attach call the power helper (unexecuted, no power-off on detach); not hardware-tested |
-| `apple_mailbox`, `apple_rtkit`, `apple_sart` | native out-of-tree modules (`drivers/soc/`, MIT option of Asahi code); **Compiles; Tested in VM (module load/unload only)** | PMGR module (`apple_sart`/`apple_mailbox` attach call `apple_pmgr_power_on_consumer()`, unexecuted in VM); DART bypass foundation (no page tables); consumer `shmem_setup` | Coprocessor mailbox, RTKit firmware protocol and SART DMA filter; used by ANS, DCP, ACIO.  No probe/MMIO/IRQ/protocol path has run; SART/mailbox attach call the PMGR power helper (unexecuted); `rtkit-helper` and consumers not ported |
+| `apple_mailbox`, `apple_rtkit`, `apple_sart` | native out-of-tree modules (`drivers/soc/`, MIT option of Asahi code); **Compiles; Tested in VM (module load/unload only)** | PMGR module (`apple_sart`/`apple_mailbox` attach call `apple_pmgr_power_on_consumer()`, unexecuted in VM); consumer `shmem_setup`; SMC core is the first RTKit consumer | Coprocessor mailbox, RTKit firmware protocol and SART DMA filter; used by ANS, DCP, ACIO and SMC.  No probe/MMIO/IRQ/protocol path has run; SART/mailbox attach call the PMGR power helper (unexecuted); `rtkit-helper` and non-SMC consumers not ported |
 | `apple_dart` | native out-of-tree module (`drivers/soc/apple_dart/`, independent BSD-2-Clause reimplementation; GPL-2.0-only Asahi source used only as register reference); **Compiles; Tested in VM (module load/unload only)** | PMGR module (attach calls `apple_pmgr_power_on_consumer()`, unexecuted in VM); no iommu/busdma integration yet | Bypass/disable foundation, parameter/lock detection, unlocked reset, shared fault IRQ logging, exported bypass/disable API and sysctls; no page tables; no DART/PMGR node in VM so probe/MMIO/PMGR/reset/IRQ/bypass paths are unexercised; static DTB audit (T26) covers 14 enabled `/soc` simple-bus DARTs and notes 2 nested ACIO DARTs unreachable by simplebus; not hardware-tested |
 | `apple_ans` (storage) | planned native | rtkit, sart, dart, pmgr, NVMe core | ANS2 platform controller; NVMe admin/IO queues, NVMMU/TCB |
 | `apple_pcie` | planned native | pmgr, pinctrl, phy, AIC, MSI | ECAM-compatible host bridge after init; creates PCI domain |
 | `apple_dwc3` + `apple_atcphy` | planned native | dwc3, pmgr, pinctrl, AIC | USB3 on Type-C ports; ATC combo PHY |
 | `apple_spi` + `spi_hid` | planned native | spibus/hidbus, pmgr | Internal keyboard & trackpad |
-| `apple_smc` | planned native | RTKit/ASC? (own mailbox) | RTC, poweroff/reboot, sensors; SMC cells |
+| `apple_smc` | native out-of-tree module (`drivers/soc/apple_smc/`, MIT option of Asahi `macsmc.c`/`macsmc.h`); **Compiles; Tested in VM (module load/unload only)** | `apple_mailbox`, `apple_rtkit`, `apple_pmgr` (`MODULE_DEPEND`); mailbox xref must be attached before SMC attach (no deferred probe) | Core SMC key protocol over RTKit endpoint `0x20` + `sram` shared memory: init, key read/write/RW, key-by-index enumeration, key info, key-exists, notifications logging, sysctls (`boot_stage`, `key_count`, `sram_base`, `sram_size`, `key`, `key_info`, `value`) and exported API in `apple_smc.h`. No child cells (`gpio`/`reboot`/`hwmon`/`rtc`), no consumer notification API, no atomic mode. DT order gap: SMC precedes its mailbox sibling; load `apple_mailbox` before `apple_smc`. No SMC/RTKit node in VM, so probe/MMIO/RTKit/SRAM/protocol paths are unexercised; static DTB audit T27 and VM load/unload T28 only; not hardware-tested |
 | `apple_spmi` | planned native | — | PMIC access |
 | `apple_dcp` (phase 2) | planned native | rtkit, iomfb endpoint protocol | Display; phase 1 uses `simple-framebuffer` from m1n1 |
 | `xhci`/`generic_xhci` | in 15.2 upstream | — | External USB via PCIe/USB controllers |
@@ -325,7 +325,9 @@ until upstreamed.
 * Imported code keeps its original license and notices; each file records
   upstream repository, commit and original license in `docs/UPSTREAM.md`.
 * Files dual-licensed `GPL-2.0-only OR MIT` (e.g. `macsmc`, `apple_wdt`,
-  `rtkit`, `sart`, DCP/IOMFB, AGX) may be reused under MIT with attribution.
+  `rtkit`, `sart`, DCP/IOMFB, AGX) may be reused under MIT with attribution;
+  the SMC core port (`apple_smc`) keeps the upstream MIT notice in
+  `apple_smc.c` and is BSD-2-Clause for SiliconBSD additions.
 * Files licensed `GPL-2.0` only are either ported as clearly separated
   GPL-2.0 kernel modules with full source + attribution, or reimplemented
   natively from documented hardware behaviour. No license text is changed.

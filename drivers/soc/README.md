@@ -14,7 +14,8 @@ drivers/soc/
 ├── apple_mailbox/            ASC/M3 coprocessor mailbox (apple_mailbox.ko)
 ├── apple_rtkit/              RTKit coprocessor IPC core (apple_rtkit.ko)
 ├── apple_pmgr/               PMGR power-state/reset controller (apple_pmgr.ko)
-└── apple_dart/               DART IOMMU foundation (apple_dart.ko)
+├── apple_dart/               DART IOMMU foundation (apple_dart.ko)
+└── apple_smc/                SMC core key protocol (apple_smc.ko)
 ```
 
 | Module | Hardware | Source | Status |
@@ -24,6 +25,7 @@ drivers/soc/
 | `apple_rtkit` | RTKit IPC core on top of `apple_mailbox` (ANS2, DCP, ACIO, SEP) | Port of Asahi Linux `drivers/soc/apple/rtkit.c` + `rtkit-internal.h` + `rtkit-crashlog.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
 | `apple_pmgr` | `apple,t8103-pmgr-pwrstate`, `apple,pmgr-pwrstate` power-state/reset registers inside the PMGR syscon/simple-mfd block | Port of Asahi Linux `drivers/pmdomain/apple/pmgr-pwrstate.c` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; not hardware-tested |
 | `apple_dart` | `apple,t8103-dart`, `apple,t8103-usb4-dart`, `apple,t6000-dart`, `apple,t8110-dart` DART IOMMU (bypass/disable foundation only, no page tables yet) | Independent FreeBSD reimplementation from the hardware register interface documented by Asahi `drivers/iommu/apple-dart.c` (GPL-2.0-only; no code copied) | Compiles; module load/unload in VM; not hardware-tested |
+| `apple_smc` | `apple,t8103-smc`, `apple,smc` SMC core over RTKit/ASC mailbox; SRAM shared memory; key read/write/info/enumeration | Port of Asahi `drivers/mfd/macsmc.c` + `include/linux/mfd/macsmc.h` (GPL-2.0-only OR MIT, reused under MIT) | Compiles; module load/unload in VM; core only (RTC/hwmon/reboot/GPIO cells not implemented); not hardware-tested |
 
 ## `apple_sart`
 
@@ -122,8 +124,9 @@ FreeBSD port adaptations and caveats:
   coprocessor's domains (e.g. with `apple_pmgr_power_on_consumer()`) before
   `apple_rtkit_init()`/`wake()`.  (`apple_mailbox` attach only powers domains
   declared on the mailbox node itself.)
-* `rtkit-helper` (SRAM/DMA `apple,rtk-helper-asc4`) and all consumers (ANS2,
-  DCP, ACIO, SMC) are **not** ported yet.
+* `rtkit-helper` (SRAM/DMA `apple,rtk-helper-asc4`) and consumers ANS2, DCP
+  and ACIO are **not** ported yet; the SMC core driver (`apple_smc`) is the
+  first consumer wired to this core.
 * Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T22, log
   `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).  There is no RTKit
   mailbox node in QEMU `virt`, so management messages, completions,
@@ -193,17 +196,21 @@ FreeBSD port adaptations and caveats:
   `MODULE_LICENSE("GPL")` despite the dual-licensed source header.
 * `apple_sart` and `apple_mailbox` call `apple_pmgr_power_on_consumer(dev)`
   during attach and declare `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`;
-  `apple_rtkit` is a library with no device attach and relies on its future
-  consumers.  No PCIe/USB/DCP/ANS consumer exists yet.  The SART/mailbox
-  attach-time power-on calls have **not executed** because those DT nodes are
-  absent in QEMU `virt`, and domains are not powered off on detach (no
-  refcounting).  Load order for module testing is `apple_pmgr`, `apple_sart`,
-  `apple_mailbox`, `apple_rtkit`, `apple_dart`; `MODULE_DEPEND` pulls in
-  `apple_pmgr` for SART/mailbox/DART even if loaded individually; unload in
-  reverse.
-* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T24/T25,
-  logs `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log` and
-  `tests/logs/drivers-vm-build-dart-2026-12-31.log`; T23 original PMGR log
+  `apple_rtkit` is a library with no device attach and relies on its consumers
+  (`apple_smc` is the first; it calls `apple_pmgr_power_on_consumer()` but its
+  DT node has no `power-domains`, so that call is a no-op there).  No
+  PCIe/USB/DCP/ANS consumer exists yet.  The SART/mailbox attach-time
+  power-on calls have **not executed** because those DT nodes are absent in
+  QEMU `virt`, and domains are not powered off on detach (no refcounting).
+  Load order for module testing is `apple_pmgr`, `apple_sart`,
+  `apple_mailbox`, `apple_rtkit`, `apple_dart`, `apple_smc`;
+  `MODULE_DEPEND` pulls in `apple_pmgr` for SART/mailbox/DART/SMC (and
+  `apple_mailbox`/`apple_rtkit` for SMC) even if loaded individually; unload
+  in reverse.
+* Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T24/T25/T28,
+  logs `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`,
+  `tests/logs/drivers-vm-build-dart-2026-12-31.log` and
+  `tests/logs/drivers-vm-build-smc-2026-12-31.log`; T23 original PMGR log
   `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt` has no
   Apple PMGR `simple-mfd` node, so probe/attach, syscon access, power-state
   transitions, parent recursion and the `hwreset` provider have never
@@ -276,3 +283,63 @@ Limitations / caveats:
   `kldload`/`kldunload` in QEMU `virt` (T25, log
   `tests/logs/drivers-vm-build-dart-2026-12-31.log`) and the static DTB
   audit (T26) have run.
+
+## `apple_smc`
+
+`apple_smc` is the native FreeBSD port of the Asahi Linux SMC core
+(`drivers/mfd/macsmc.c`, `include/linux/mfd/macsmc.h`) under the MIT
+option, and the first RTKit consumer.  It probes `apple,t8103-smc` /
+`apple,smc` nodes, maps the `smc` and `sram` register windows, obtains the
+`mboxes` mailbox (`apple_mbox_get`), initializes RTKit with a shared-memory
+callback mapping `SMC_SHMEM_SIZE` (`0x1000`, upstream value) inside the
+`sram` region, starts endpoint `0x20`, sends `SMC_MSG_INITIALIZE`, and waits
+for the init reply on the RTKit RX taskqueue.  The core protocol implements
+key read/write/combined RW, key-by-index enumeration, key info
+(`{size, type, flags}`) and key-exists, exported through `apple_smc.h`
+(`apple_smc_read`, `apple_smc_write`, `apple_smc_rw`,
+`apple_smc_get_key_by_index`, `apple_smc_get_key_info`,
+`apple_smc_key_exists`, `SMC_KEY`, `struct apple_smc_key_info`).
+
+The module also provides per-device sysctls
+(`dev.apple_smc.<unit>.{boot_stage,key_count,sram_base,sram_size}` read-only;
+`key` writable FourCC, default `NTAP`; `key_info` and `value` read-only,
+with `value` shown as hex bytes).
+
+FreeBSD port differences and caveats:
+
+* Core only, no child sub-drivers: the DT children `apple,smc-gpio`,
+  `apple,smc-reboot`, `apple,smc-hwmon` and `apple,smc-rtc` are **not
+  implemented**.  There is no consumer notification API yet
+  (notifications are rate-limited and logged), and atomic mode
+  (`enter_atomic`/`write_atomic`, needed for clean shutdown/reboot) is not
+  implemented.
+* Errors are positive FreeBSD errno values; successful API calls return 0
+  after internal reply-size validation.  Command replies are matched to the
+  outstanding sequence id so a late reply after a 500 ms timeout is
+  discarded rather than completing the next command; `boot_stage` uses
+  `machine/atomic.h`.  Crash handling completes the pending init/command
+  waits.  Detach disables notifications, clears the RTKit pointer under the
+  command lock, quiesces RTKit and frees resources.
+* No deferred probe: the target DTB places `/soc/smc@23e400000` before its
+  mailbox sibling `/soc/mbox@23e408000`, so a built-in attach in DT order
+  would fail to find the mailbox xref.  As loadable modules, load
+  `apple_mailbox` before `apple_smc`; `MODULE_DEPEND` pulls in
+  `apple_pmgr`, `apple_mailbox` and `apple_rtkit`, but the mailbox must have
+  attached/registered its xref.  The SMC node has no `power-domains`,
+  clocks or resets; its attach calls `apple_pmgr_power_on_consumer()` as a
+  no-op.  The mailbox node has its own PMGR domain, powered on by
+  `apple_mailbox` attach (unexecuted in VM).
+* **DTB static audit (T27)**: `make check-smc` (`scripts/audit_smc_dtb.py`,
+  log `tests/logs/smc-dtb-audit-2026-12-31.log`) finds one
+  `/soc/smc@23e400000` node (`apple,t8103-smc`, `apple,smc`) with `smc`
+  0x23e400000+0x4000 and `sram` 0x23fe00000+0x100000 windows, mailbox
+  phandle 0x89 -> `/soc/mbox@23e408000` (`apple,t8103-asc-mailbox`,
+  `apple,asc-mailbox-v4`, 0x23e408000+0x4000, four IRQ names), four
+  unimplemented child nodes, and the DT-order warning above.  Static check
+  only.
+* **No hardware path has executed**: QEMU `virt` has no SMC, mailbox, PMGR
+  or RTKit node, so probe/attach, MMIO, RTKit setup, SRAM mapping, the SMC
+  command/notification protocol, key reads/writes and sysctls have never
+  run.  Only compile + `kldload`/`kldunload` in QEMU `virt` (T28, log
+  `tests/logs/drivers-vm-build-smc-2026-12-31.log`) and the static DTB audit
+  (T27) have run.

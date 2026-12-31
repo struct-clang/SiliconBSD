@@ -1,0 +1,28 @@
+sh scripts/build-dtb.sh t8103-j313 build/dt/t8103-j313.dtb
+DTB: build/dt/t8103-j313.dtb
+  source:          asahi (/Users/unsign3d/SiliconBSD/Project/third_party/asahi-linux/arch/arm64/boot/dts/apple/t8103-j313.dts)
+  compiler:        /Users/unsign3d/SiliconBSD/Project/build/uboot/scripts/dtc/dtc
+  size:            70043 bytes
+  sha256:          75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+  /chosen stdout:  serial0
+  /chosen/framebuffer compatible: apple,simple-framebuffer simple-framebuffer
+  /chosen/framebuffer status:     disabled
+python3 scripts/audit_smc_dtb.py --dtb build/dt/t8103-j313.dtb
+DTB: build/dt/t8103-j313.dtb
+SHA-256: 75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+nodes=439 smc_nodes=1
+  /soc/smc@23e400000: status=(none) compatible=['apple,t8103-smc', 'apple,smc']
+  parent=/soc simplebus=True
+  reg=[('0x23e400000', '0x4000'), ('0x23fe00000', '0x100000')] reg-names=['smc', 'sram']
+  smc_reg=0x23e400000+0x4000 sram=0x23fe00000+0x100000
+  mailbox=0x89 /soc/mbox@23e408000 status=(none) compatible=['apple,t8103-asc-mailbox', 'apple,asc-mailbox-v4'] #mbox-cells=0 reg=[('0x23e408000', '0x4000')] irq-names=['send-empty', 'send-not-empty', 'recv-empty', 'recv-not-empty'] parent=/soc simplebus=True
+  dt_order smc_index=44 mbox_index=45
+  child /soc/smc@23e400000/gpio: compatible=['apple,smc-gpio']
+  child /soc/smc@23e400000/reboot: compatible=['apple,smc-reboot']
+  child /soc/smc@23e400000/hwmon: compatible=['apple,smc-hwmon']
+  child /soc/smc@23e400000/rtc: compatible=['apple,smc-rtc']
+WARN: SMC node precedes its mailbox sibling in DT; FreeBSD has no deferred probe, so load apple_mailbox before apple_smc (or attach the mailbox first)
+WARN: SMC child nodes (gpio/reboot/hwmon/rtc) are not implemented; apple_smc only provides the core key API and sysctls
+smc_enabled=1 reg_entries=2 reg_names=['smc', 'sram'] mboxes=1
+AUDIT_RESULT=PASS
+NOTE: static DTB check only; no driver, RTKit, mailbox, SRAM, interrupt or SMC protocol path was executed.

@@ -52,6 +52,7 @@ MODULES = (
     ("apple_mailbox", "apple_mailbox/apple_mailbox.ko"),
     ("apple_rtkit", "apple_rtkit/apple_rtkit.ko"),
     ("apple_dart", "apple_dart/apple_dart.ko"),
+    ("apple_smc", "apple_smc/apple_smc.ko"),
 )
 
 

@@ -3,6 +3,63 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
+## [Unreleased] — 2026-12-31 (Milestone 3: SMC core driver module)
+
+### Added
+
+* `drivers/soc/apple_smc/apple_smc.c` / `apple_smc.h` / `Makefile` —
+  native FreeBSD out-of-tree SMC core driver and first RTKit consumer,
+  ported from Asahi Linux `drivers/mfd/macsmc.c` +
+  `include/linux/mfd/macsmc.h` under the upstream `GPL-2.0-only OR MIT`
+  option (MIT notice retained; SiliconBSD code BSD-2-Clause).  Probes
+  `apple,t8103-smc` / `apple,smc`, maps the `smc` and `sram` windows,
+  resolves the mailbox via `apple_mbox_get()`, initializes RTKit endpoint
+  `0x20` with a `shmem_setup` callback mapping the 0x1000-byte SMC buffer
+  inside `sram`, sends `SMC_MSG_INITIALIZE`, reads key count and enables
+  notifications via the `NTAP` flag.  Implements key read/write/RW,
+  key-by-index enumeration, key info and key-exists API (`apple_smc.h`),
+  per-device sysctls (`boot_stage`, `key_count`, `sram_base`, `sram_size`,
+  `key`, `key_info`, `value`), sequence-id reply correlation so late replies
+  after the 500 ms timeout are discarded, crash completion of pending waits,
+  atomic `boot_stage`, and detach that clears the RTKit pointer under the
+  command lock.  Core only: child cells (`apple,smc-gpio`, `apple,smc-reboot`,
+  `apple,smc-hwmon`, `apple,smc-rtc`), atomic mode and consumer notification
+  API are not implemented.  DT-order gap: the target DTB places the SMC node
+  before its mailbox sibling and FreeBSD has no deferred probe, so modules
+  must be loaded with `apple_mailbox` first (no built-in attach).  Added to
+  `drivers/soc/Makefile` and `scripts/build_drivers_vm.py`; module load order
+  is `apple_pmgr`, `apple_sart`, `apple_mailbox`, `apple_rtkit`, `apple_dart`,
+  `apple_smc`, unloaded in reverse.
+* `scripts/audit_smc_dtb.py` + `make check-smc` — host-side static audit of
+  the SMC DT node, `smc`/`sram` register windows, mailbox phandle, child
+  nodes and DT ordering in `t8103-j313.dtb`.
+
+### Verified
+
+* T27: **PASS** (`make check-smc`) — `/soc/smc@23e400000` (`apple,t8103-smc`,
+  `apple,smc`) has `smc` 0x23e400000+0x4000 and `sram`
+  0x23fe00000+0x100000, no PMGR/clocks/resets, mailbox phandle 0x89 ->
+  `/soc/mbox@23e408000` (`apple,t8103-asc-mailbox`, `apple,asc-mailbox-v4`,
+  0x23e408000+0x4000, 4 IRQ names), and children gpio/reboot/hwmon/rtc;
+  warnings for DT order (`smc_index=44`, `mbox_index=45`) and unimplemented
+  children.  Static DTB check only; log
+  `tests/logs/smc-dtb-audit-2026-12-31.log`.
+* T28: **PASS** (`scripts/build_drivers_vm.py --log
+  tests/logs/drivers-vm-build-smc-2026-12-31.log`) — source archive SHA-256
+  `efab8edd515e82f11f6b776dc6df5868bbd27f88d506777de0b5ef0fd96da31b`;
+  `apple_smc.ko` 23,456 bytes SHA-256
+  `2aedeabd8e51b252395254f306f61a077dfc5178f908e4535046d21ecd1cf9eb`;
+  prior five module hashes unchanged (`apple_pmgr.ko` 18,872 bytes
+  `ac0c6d2a…7b5c`, `apple_sart.ko` 14,928 bytes `284fcac5…4a82`,
+  `apple_mailbox.ko` 15,816 bytes `ea9b2922…bc51`, `apple_rtkit.ko` 22,400
+  bytes `462a3423…a3e0`, `apple_dart.ko` 18,632 bytes `99f1d44a…e1b7`).
+  Loaded in order id=2..7 (`apple_smc` id=7, `kldstat -v` shows
+  `simplebus/apple_smc`), unloaded reverse id=7..2, clean poweroff.
+  **Compile + module load/unload only**: QEMU `virt` has no Apple SMC,
+  mailbox, RTKit or PMGR nodes, so probe/attach, MMIO, RTKit/SMEM/SRAM
+  setup, SMC protocol/key/notification paths and sysctls are all
+  unexecuted; no Apple hardware touched; not hardware-tested.
+
 ## [Unreleased] — 2026-12-31 (Milestone 3: DART bypass-first driver module)
 
 ### Added

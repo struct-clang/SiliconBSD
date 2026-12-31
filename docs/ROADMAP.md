@@ -86,7 +86,8 @@ docs + infrastructure.
     module load/unload only**; no RTKit node exists in QEMU, so protocol,
     shmem/buffer requests and crash handling are unexercised; RTKit is a
     library with no own PMGR handling (consumers must power their domains);
-    `rtkit-helper` and consumers not ported; not hardware-tested.
+    `rtkit-helper` and ANS2/DCP/ACIO consumers not ported (SMC core below is
+    the first consumer); not hardware-tested.
   * [ ] Wire SART region allocation into a consumer (ANS2) and validate on
     physical hardware.
 - [~] Native PMGR power-domain driver (needed by PCIe/USB/DCP/ANS).
@@ -140,7 +141,28 @@ docs + infrastructure.
 - [ ] Native Apple PCIe host driver (`apple,pcie`) exposing ECAM + MSI.
 - [ ] Native ANS2 storage driver (`apple,t8103-nvme-ans2`) read path in isolated VM test, then hardware read-only.
 - [ ] Native DWC3 glue (`apple,t8103-dwc3`) + ATC PHY for USB3 on Type-C ports; external USB keyboard/storage.
-- [ ] Native SMC driver (`apple,smc`): poweroff/reboot, RTC.
+- [~] Native SMC driver (`apple,smc`): core key protocol done; cells remain.
+  * [x] SMC core `drivers/soc/apple_smc/` (MIT option of Asahi
+    `macsmc.c`/`macsmc.h`): RTKit endpoint `0x20` init over the mailbox,
+    `sram` shared-memory callback, key read/write/RW, key-by-index
+    enumeration, key info, key-exists, notifications logging, sequence-id
+    reply correlation, crash handling and sysctls. Builds and
+    `kldload`/`kldunload`s after `apple_mailbox` in QEMU `virt` (T28,
+    `tests/logs/drivers-vm-build-smc-2026-12-31.log`). **Compile + module
+    load/unload only**: no SMC/RTKit/mailbox/PMGR node exists in VM, so
+    probe/attach, MMIO, RTKit setup, SRAM mapping, protocol commands and
+    sysctls are unexecuted; not hardware-tested. Host-side static DTB audit
+    `make check-smc` (T27, `tests/logs/smc-dtb-audit-2026-12-31.log`)
+    finds one `/soc/smc@23e400000` node with `smc`/`sram` windows and
+    mailbox phandle 0x89 -> `/soc/mbox@23e408000`, and warns that the SMC
+    node precedes its mailbox sibling in DT order (no deferred probe; load
+    `apple_mailbox` first).
+  * [ ] SMC child cells: `apple,smc-gpio`, `apple,smc-reboot`
+    (poweroff/reboot), `apple,smc-hwmon`, `apple,smc-rtc`.
+  * [ ] SMC atomic mode (`enter_atomic`/`write_atomic`) required for safe
+    poweroff/reboot; consumer notification API.
+  * [ ] Deferred-probe/attach-order handling for built-in SMC-before-mailbox
+    DT order; validate SMC core and cells on physical hardware.
 - [ ] Keep all patches rebased on 15.2-RELEASE, stable/15, 14.5-RELEASE where applicable.
 
 ## Milestone 4 — Text console (not started)

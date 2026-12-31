@@ -19,7 +19,8 @@ BOOT_PY   := scripts/vm_serial.py
 .PHONY: help deps fetch upstream build build-source build-kernel build-world \
         export install vm-test vm-smoke vm-fdt vm-fdt-console clean clean-vm status \
         m1n1 dtb check-dtb simulate-dtb dtbs uboot-vm boot-bin native-image vm-bringup \
-        vm-simplefb check-boot clean-image vm-clean-test vm-drivers check-dart
+        vm-simplefb check-boot clean-image vm-clean-test vm-drivers check-dart \
+        check-smc
 
 help:
 	@echo "SiliconBSD — host build/test targets"
@@ -38,6 +39,7 @@ help:
 	@echo "  make dtb         compile Apple board DTB (t8103-j313, MacBook Air M1)"
 	@echo "  make check-dtb   validate t8103-j313.dtb against FreeBSD boot requirements"
 	@echo "  make check-dart  audit DART nodes in t8103-j313.dtb against driver assumptions"
+	@echo "  make check-smc   audit SMC node, SRAM and mailbox in t8103-j313.dtb"
 	@echo "  make simulate-dtb  simulate m1n1 + U-Boot DT fixups on t8103-j313 (host only)"
 	@echo "  make dtbs        compile all Asahi Apple DTBs into build/dt/apple/"
 	@echo "  make uboot-vm    build Asahi U-Boot in a fresh FreeBSD VM"
@@ -104,6 +106,9 @@ check-dtb: dtb
 
 check-dart: dtb
 	$(PYTHON) scripts/audit_dart_dtb.py --dtb build/dt/t8103-j313.dtb
+
+check-smc: dtb
+	$(PYTHON) scripts/audit_smc_dtb.py --dtb build/dt/t8103-j313.dtb
 
 simulate-dtb: dtb
 	$(PYTHON) scripts/simulate_apple_dtb.py \

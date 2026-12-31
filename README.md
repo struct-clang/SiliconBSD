@@ -75,22 +75,23 @@ per-hardware matrix):
 | RTKit IPC core (`apple_rtkit`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_rtkit/` (MIT option of Asahi `rtkit.c`, `rtkit-crashlog.c`); protocol v11-v12, endpoints, power states, syslog/OSLOG/crashlog, taskqueue RX, cv completions; builds + `kldload`/`kldunload`s after mailbox in QEMU `virt` (`tests/logs/drivers-vm-build-rtkit-2026-12-31.log`, T22; combined T23/T24); no protocol/shmem/crash test, no own PMGR handling (consumer must power domains), `rtkit-helper`/consumers missing, not hardware-tested |
 | PMGR power states / reset (`apple_pmgr`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_pmgr/` (MIT option of Asahi `pmgr-pwrstate.c`); pwrstate on/off/status, auto-PM, min-state, force-disable/reset, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider, phandle/consumer helpers; builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-pmgr-2026-12-31.log`, T23); no PMGR node in VM so probe/register/power/reset unexecuted, `apple_sart`/`apple_mailbox` attach call the power helper (unexecuted; no power-off on detach), `apple-pmgr-misc.c` not applicable/not ported, not hardware-tested |
 | DART IOMMU (`apple_dart`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_dart/` independent BSD-2-Clause reimplementation (register reference: GPL-2.0-only Asahi `apple-dart.c`, no code copied); bypass/disable foundation only (no page tables/busdma), PARAMS/lock detection, unlocked reset, shared fault IRQ, exported bypass API and sysctls; builds + `kldload`/`kldunload`s in QEMU `virt` (`tests/logs/drivers-vm-build-dart-2026-12-31.log`, T25); static `make check-dart` audit of `t8103-j313.dtb` (`tests/logs/dart-dtb-audit-2026-12-31.log`, T26) finds 22 DART nodes (16 enabled; 14 under `/soc` simple-bus, 2 nested under ACIO `cio@...` not reached by simplebus); loading on live hardware would reset unlocked DARTs and block their DMA until bypass/translation; no DART/PMGR node in VM so probe/MMIO/reset/IRQ/bypass unexecuted, not hardware-tested |
-| DART page tables / `rtkit-helper` / PMGR consumers | Not implemented | Foundational SiliconBSD drivers and integration (DART bypass-only module exists, T25/T26) |
+| SMC core (`apple_smc`) | Compiles; Tested in VM (module load only) | `drivers/soc/apple_smc/` (MIT option of Asahi `macsmc.c`/`macsmc.h`) and first RTKit consumer: RTKit endpoint `0x20` init over mailbox, `sram` shared-memory mapping, key read/write/RW/enumeration/info, notifications logging, sequence-id reply correlation, sysctls; builds + `kldload`/`kldunload`s after `apple_mailbox` in QEMU `virt` (`tests/logs/drivers-vm-build-smc-2026-12-31.log`, T28); static `make check-smc` audit of `t8103-j313.dtb` (`tests/logs/smc-dtb-audit-2026-12-31.log`, T27) finds `/soc/smc@23e400000` (`smc`/`sram` windows, mailbox phandle 0x89) and warns SMC precedes mailbox in DT order (no deferred probe; load mailbox first); cells gpio/reboot/hwmon/rtc, atomic mode and consumer notification API not implemented; no SMC/RTKit/mailbox node in VM so probe/MMIO/RTKit/SRAM/protocol/sysctls unexecuted; not hardware-tested |
+| DART page tables / `rtkit-helper` / PMGR consumers | Not implemented | Foundational SiliconBSD drivers and integration (DART bypass-only module exists, T25/T26; SMC core is first RTKit consumer, T27/T28) |
 | Internal storage (Apple ANS2 NVMe) | Not implemented | Native driver required |
 | PCIe host bridge | Not implemented | Native driver required |
 | USB3 (DWC3 + ATC PHY) | Not implemented | Native glue + PHY driver required |
 | Thunderbolt / USB4 | Blocked | No FreeBSD USB4 subsystem exists |
 | Internal display TTY (M1 DCP/framebuffer handoff) | Not implemented | Upstream `vt_simplefb` attaches in VM with a synthetic DT (T16); Apple display handoff not validated |
 | Internal keyboard / trackpad (SPI-HID) | Not implemented | Native SPI + SPI-HID transport |
-| SMC / SPMI / power management | Not implemented | Native drivers |
+| SMC cells (poweroff/reboot, RTC, sensors) / SPMI / power management | Not implemented | Native drivers; SMC core protocol module exists (`apple_smc`, T27/T28), cells atomic mode not implemented |
 | GPU (AGX) | Not implemented | Future; see `docs/GPU_ROADMAP.md` |
 | Physical hardware boot on M1 | Not tested on physical hardware | Requires explicit user approval; not attempted |
 | SiliconBSD Base installer / image | Not implemented | Milestone 6 |
 
 Milestone progress: **Milestone 0 (Research)** substantially complete;
 **Milestone 1 (Build env & VM baseline)** complete; **Milestone 2 (Apple boot
-architecture)** in progress; Milestones 3–6 not started. Details in
-`docs/ROADMAP.md`.
+architecture)** and **Milestone 3 (platform drivers)** in progress;
+Milestones 4–6 not started. Details in `docs/ROADMAP.md`.
 
 ---
 

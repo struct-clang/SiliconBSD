@@ -464,7 +464,8 @@ Current modules:
   `kldload apple_rtkit` pull in `apple_mailbox`; the test harness loads
   modules in dependency order and unloads them in reverse.  Consumer
   `shmem_setup` is mandatory (no DMA-coherent fallback); `rtkit-helper` and
-  all consumers are not ported.
+  ANS2/DCP/ACIO consumers are not ported, and the SMC core below is the
+  first RTKit consumer.
 * `apple_pmgr` (`drivers/soc/apple_pmgr/`): PMGR power-state and reset
   controller for `apple,t8103-pmgr-pwrstate` / `apple,pmgr-pwrstate` nodes
   inside the parent PMGR `simple-mfd`/`syscon` block; ported from Asahi
@@ -484,24 +485,42 @@ Current modules:
   DARTs and blocks DMA (TCR=0) on all matched streams until bypass or
   translation is programmed.  `make check-dart` is a separate host-side DTB
   audit (T26, no driver execution).
-* `apple_sart`, `apple_mailbox` and `apple_dart` call
+* `apple_smc` (`drivers/soc/apple_smc/`): SMC core key protocol and first
+  RTKit consumer for `apple,t8103-smc` / `apple,smc`; ported from Asahi
+  `drivers/mfd/macsmc.c` + `include/linux/mfd/macsmc.h` under the MIT
+  option.  Maps `smc` and `sram` windows, obtains the mailbox via
+  `apple_mbox_get()`, initializes RTKit endpoint `0x20` with a
+  `shmem_setup` callback mapping the 0x1000-byte SMC buffer inside `sram`,
+  sends `SMC_MSG_INITIALIZE`, and implements key read/write/RW, key
+  enumeration, key info, key-exists, notification logging and sysctls
+  (`dev.apple_smc.<unit>.*`).  Core only: child cells (`gpio`, `reboot`,
+  `hwmon`, `rtc`), atomic mode and consumer notification API are not
+  implemented.  The DTB places SMC before its mailbox sibling and FreeBSD
+  has no deferred probe, so load `apple_mailbox` before `apple_smc`; the
+  test harness does.  `make check-smc` is a separate host-side DTB audit
+  (T27, no driver execution).
+* `apple_sart`, `apple_mailbox`, `apple_dart` and `apple_smc` call
   `apple_pmgr_power_on_consumer(dev)` during attach and declare
   `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; `apple_rtkit` is a library and
-  relies on its consumers to power domains.  All five modules have only been
-  compile/load-tested in QEMU `virt`, which has no matching FDT nodes: the
-  attach-time PMGR power-on calls, probe/attach/MMIO/IRQ/FIFO behavior,
-  RTKit protocol/shmem paths, PMGR syscon/power/reset transitions, DART
-  reset/fault/bypass paths and all hardware behavior remain untested.
-  Latest transcript: `tests/logs/drivers-vm-build-dart-2026-12-31.log`
-  (T25; earlier wiring log `drivers-vm-build-pmgr-wiring-2026-12-31.log`,
-  T24; original PMGR log `drivers-vm-build-pmgr-2026-12-31.log`, T23).
+  relies on its consumers (the SMC core is the first) to power domains.
+  All six modules have only been compile/load-tested in QEMU `virt`, which
+  has no matching FDT nodes: the attach-time PMGR power-on calls,
+  probe/attach/MMIO/IRQ/FIFO behavior, RTKit protocol/shmem paths, PMGR
+  syscon/power/reset transitions, DART reset/fault/bypass paths, SMC
+  probe/RTKit/SRAM/key/sysctl paths and all hardware behavior remain
+  untested.  Latest transcript:
+  `tests/logs/drivers-vm-build-smc-2026-12-31.log` (T28; DART log
+  `drivers-vm-build-dart-2026-12-31.log`, T25; earlier wiring log
+  `drivers-vm-build-pmgr-wiring-2026-12-31.log`, T24; original PMGR log
+  `drivers-vm-build-pmgr-2026-12-31.log`, T23).
 
 These modules are **not** part of `GENERIC` yet.  In QEMU `virt` loading
 only registers the drivers because no matching FDT nodes exist; on Apple
 hardware they would match real nodes and run all the unvalidated attach/MMIO
 paths (and `apple_dart` would reset unlocked DARTs and block their DMA until
-bypass/translation is programmed).  Do not install or load these modules on
-Apple hardware without an approved test plan (`docs/RECOVERY.md`,
+bypass/translation is programmed; `apple_smc` would initialize the SMC and
+enable notifications).  Do not install or load these modules on Apple
+hardware without an approved test plan (`docs/RECOVERY.md`,
 `docs/TESTING.md` §6).
 
 ## 8. Upstream reference checkouts

@@ -28,12 +28,12 @@ approach. "Status" uses the project status vocabulary (see README).
 | 12 | Internal keyboard | `hid/spi-hid/spi-hid-apple-*.c` + `spi/spi-apple.c` | `spibus`, `hidbus`, `hkbd`; no Apple SPI driver / SPI-HID | Port `spi-apple` + SPI-HID transport to `spibus`/`hidbus` | Not implemented |
 | 13 | Trackpad | same SPI-HID stack | `hmt` exists for HID multitouch; no SPI-HID | Port SPI-HID + HID multitouch quirks | Not implemented |
 | 14 | Display / TTY | `gpu/drm/apple/dcp.c` + IOMFB; or m1n1 framebuffer | `vt(4)` + `simplefb` (FDT `simple-framebuffer`) | Phase 1: simple framebuffer handoff from m1n1/U-Boot; Phase 2: native DCP | Not implemented |
-| 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD SMC driver (MIT-licensed option available) | Not implemented |
+| 15 | SMC / reboot / sensors / RTC | `mfd/macsmc.c`, `rtc-macsmc.c`, `macsmc-hwmon.c`, reboot | none | Native FreeBSD `apple_smc` core module in `drivers/soc/apple_smc/` (MIT option of Asahi `macsmc.c`/`macsmc.h`); core key protocol only, RTC/hwmon/reboot/GPIO cells and atomic mode not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 16 | SPMI / PMIC / regulators / battery | `spmi/spmi-apple-controller.c`, PMIC drivers | none | Native SPMI controller + regulator framework work | Not implemented |
 | 17 | PMGR power states / reset, cpufreq / cpuidle | `pmdomain/apple/pmgr-pwrstate.c` (dual GPL-2.0-only/MIT); `cpufreq/apple-soc-cpufreq.c`; `soc/apple/apple-pmgr-misc.c` (t6000/t6020 only) | none (no PMGR/cpufreq on Apple) | Native `apple_pmgr` pwrstate + `hwreset` module in `drivers/soc/apple_pmgr/` (reused under MIT with attribution); `apple-pmgr-misc.c` not applicable to M1 and not ported; cpufreq/cpuidle not implemented | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 18 | SART DMA address filter | `soc/apple/sart.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_sart` module in `drivers/soc/apple_sart/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 19 | ASC / T8015 / M3 mailbox | `soc/apple/mailbox.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_mailbox` module in `drivers/soc/apple_mailbox/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
-| 20 | RTKit coprocessor IPC core | `soc/apple/rtkit.c`, `rtkit-crashlog.c`, `rtkit-helper.c`, `rtkit-internal.h` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_rtkit` module in `drivers/soc/apple_rtkit/` (reused under MIT with attribution); `rtkit-helper` + consumers not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 20 | RTKit coprocessor IPC core | `soc/apple/rtkit.c`, `rtkit-crashlog.c`, `rtkit-helper.c`, `rtkit-internal.h` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_rtkit` module in `drivers/soc/apple_rtkit/` (reused under MIT with attribution); SMC core is the first consumer; `rtkit-helper` and ANS2/DCP/ACIO consumers not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 21 | Ethernet (Mac mini/iMac only) | `stmmac` glue | `bge` mentioned in `std.apple` | Not applicable to MacBook Air; out of scope | Not researched |
 | 22 | Wi-Fi (Broadcom) | brcmfmac (upstream) | LinuxKPI `linuxkpi_wlan` exists in base; no arm64 port wiring | Future; LinuxKPI Wi-Fi possible | Not implemented |
 | 23 | Bluetooth | hci_bcm (upstream) | none | Future | Not implemented |
@@ -103,7 +103,7 @@ by this project.
 
 * **FreeBSD**: `apple_wdog.c` (`apple,wdt`), disarms on attach, provides
   `watchdog(9)` and a reset handler. Note: a proper poweroff likely needs the
-  SMC driver (§2.15).
+  SMC driver/cells (§2.13).
 * **Status**: In upstream (not hardware-tested).
 
 ### 2.5 GPIO / pinctrl
@@ -317,9 +317,49 @@ by this project.
 ### 2.13 SMC, SPMI, PMGR, RTKit/SART
 
 * **SMC** (`apple,smc` / `apple,t8103-smc`, `drivers/mfd/macsmc.c`,
-  `GPL-2.0-only OR MIT`): mailbox-based; provides RTC, hwmon, reboot/poweroff,
-  GPIO cells. FreeBSD has none of it. Needed for clean shutdown/poweroff,
-  battery/thermal monitoring.
+  `include/linux/mfd/macsmc.h`, `rtc-macsmc.c`, `macsmc-hwmon.c`,
+  reboot/poweroff, GPIO; core files `GPL-2.0-only OR MIT`): mailbox/RTKit-
+  based; provides RTC, hwmon, reboot/poweroff and GPIO cells.  FreeBSD 15.2
+  has none of it.  Needed for clean shutdown/poweroff, battery/thermal
+  monitoring.
+  * **SMC core (2026-12-31)**: `drivers/soc/apple_smc/apple_smc.c` +
+    `apple_smc.h` — out-of-tree FreeBSD kernel module ported from Asahi
+    `macsmc.c` and `include/linux/mfd/macsmc.h` under the MIT option
+    (upstream MIT notice retained; SiliconBSD additions BSD-2-Clause).  It
+    probes `apple,t8103-smc` / `apple,smc`, maps the `smc` and `sram`
+    windows, obtains the mailbox via `apple_mbox_get()`, initializes RTKit
+    (endpoint `0x20`) with a `shmem_setup` callback mapping the
+    `0x1000`-byte (upstream value) SMC buffer inside `sram`, sends
+    `SMC_MSG_INITIALIZE`, reads the key count, enables notifications via the
+    `NTAP` flag, and implements key read/write/RW, key-by-index
+    enumeration, key info and key-exists (`apple_smc.h`).
+    FreeBSD adaptations: no Linux MFD/platform bus; no child sub-drivers or
+    consumer notification API (notifications are rate-limited and logged);
+    no atomic mode; RTKit callbacks run on the RX taskqueue so completions
+    use mutex/condvar; replies are correlated by sequence id so late replies
+    after the 500 ms timeout are discarded; crash completes pending waits;
+    `boot_stage` uses `machine/atomic.h`; detach clears the RTKit pointer
+    under the command lock before quiescing/freeing; errors are positive
+    FreeBSD errno values and successful API calls return 0; sysctls under
+    `dev.apple_smc.<unit>` (`boot_stage`, `key_count`, `sram_base`,
+    `sram_size` read-only; `key` read/write, default `NTAP`; `key_info` and
+    `value` read-only).
+    DT/ordering caveat: the target DTB places `/soc/smc@23e400000` before
+    its mailbox sibling `/soc/mbox@23e408000`; there is no deferred probe,
+    so a built-in DT-order attach would fail until `apple_mailbox` attaches
+    first — as modules, load `apple_mailbox` before `apple_smc`.  The SMC
+    node has no `power-domains` (`apple_pmgr_power_on_consumer()` is a
+    no-op); the mailbox node's own PMGR domain is handled by
+    `apple_mailbox`.  Built with `-Werror` and `kldload`/`kldunload`-tested
+    in QEMU `virt` (T28, `tests/logs/drivers-vm-build-smc-2026-12-31.log`);
+    host-side static DTB audit `make check-smc` (T27,
+    `tests/logs/smc-dtb-audit-2026-12-31.log`) confirms one SMC node, both
+    register windows, mailbox phandle 0x89, four unimplemented child nodes
+    and the DT-order warning.  Status: **Compiles; Tested in VM (module
+    load/unload only)** — no SMC/mailbox/RTKit/PMGR node exists in QEMU
+    `virt`, so probe/attach, MMIO, RTKit setup, SRAM mapping, protocol
+    commands, notifications and sysctls have never executed; no hardware
+    testing; cells/atomic mode remain unimplemented.
 * **SPMI** (`apple,t8103-spmi`, `drivers/spmi/spmi-apple-controller.c`,
   `GPL-2.0`): needed to reach PMICs (regulators, RTC? — verify which devices
   are on SPMI vs SMC on M1). FreeBSD has no SPMI bus.
@@ -357,8 +397,9 @@ by this project.
     now call `apple_pmgr_power_on_consumer(dev)` during attach and declare
     `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)` (domains are not powered off on
     detach; no refcounting; the call is unexecuted in QEMU because those DT
-    nodes are absent). `apple_rtkit` is a library and relies on future
-    consumers; no PCIe/USB/DCP/ANS consumer exists yet. Built and
+    nodes are absent). `apple_rtkit` is a library and relies on its
+    consumers; the SMC core (`apple_smc`) is the first consumer, while no
+    PCIe/USB/DCP/ANS consumer exists yet. Built and
     `kldload`/`kldunload`-tested alongside the other `drivers/soc/` modules
     in QEMU `virt` (T23, `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`;
     combined load-order wiring test T24,
@@ -432,8 +473,9 @@ by this project.
     adaptations: `shmem_setup` is required (no `dma_alloc_coherent`
     fallback), `iomem` is a `bus_space` mapping, errors are positive errno,
     no own PMGR/reset handling (consumers must power the coprocessor domains
-    before init/wake), and `rtkit-helper` + all consumers (ANS2, DCP, ACIO,
-    SMC) are not ported. Built in the FreeBSD 15.2 VM and
+    before init/wake), and `rtkit-helper` + consumers ANS2, DCP and ACIO are
+    not ported; the SMC core (`apple_smc`, above) is the first RTKit
+    consumer. Built in the FreeBSD 15.2 VM and
     `kldload`/`kldunload`-tested in dependency order after `apple_mailbox`
     in QEMU `virt` (T22, `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`;
     T24 combined load order).
@@ -441,10 +483,12 @@ by this project.
     node exists in QEMU `virt`, so management messages, completions,
     buffer requests, endpoints, syslog/crashlog and crash paths have never
     executed; no hardware testing.
-* **Status**: SART, mailbox, RTKit core, PMGR pwrstate and DART bypass
-  foundation modules compile + load in VM (no hardware test; PMGR/RTKit/DART
-  semantics unexercised); SMC, SPMI, DART page tables/busdma integration,
-  cpufreq/cpuidle, `rtkit-helper` and all consumers not implemented.
+* **Status**: SART, mailbox, RTKit core, PMGR pwrstate, DART bypass
+  foundation and SMC core modules compile + load in VM (no hardware test;
+  PMGR/RTKit/DART/SMC semantics unexercised); SMC child cells
+  (RTC/hwmon/reboot/GPIO) and atomic mode, SPMI, DART page tables/busdma
+  integration, cpufreq/cpuidle, `rtkit-helper` and other consumers not
+  implemented.
 
 ### 2.14 Networking
 
@@ -477,7 +521,7 @@ amd64) and by some in-tree Wi-Fi/Ethernet drivers.
 | Thunderbolt (`apple.c` + TB core) | Full Linux Thunderbolt/USB4/PCIe tunneling subsystem, RTKit | No | Not feasible now |
 | SPI + SPI-HID | spidev/spi core, HID core, HID-over-SPI | No | Native port on spibus/hidbus |
 | DCP | DRM/KMS, RTKit, backlight, iomfb | DRM not in base; ports DRM amd64-only | Not via LinuxKPI for TTY; simplefb handoff |
-| SMC/SPMI/PMGR/DART | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk, iommu, io-pgtable | Mostly absent; drivers are small | Native ports; PMGR pwrstate ported via MIT option (no genpd); DART bypass/disable foundation reimplemented natively (no page tables yet); SMC/SPMI remain |
+| SMC/SPMI/PMGR/DART | mfd, regmap, nvmem, rtc, hwmon, spmi, pmdomain, clk, iommu, io-pgtable | Mostly absent; drivers are small | Native ports; PMGR pwrstate, SART/mailbox/RTKit and SMC core ported via MIT option (no genpd/MFD cells); DART bypass/disable foundation reimplemented natively (no page tables yet); SMC cells/SPMI remain |
 | AGX GPU | DRM/GEM/scheduler/fence/ioctl + **Rust** kernel + firmware | DRM not on arm64; no kernel Rust in FreeBSD | See GPU_ROADMAP (long-term) |
 | Wi-Fi (brcmfmac) | cfg80211/mac80211 + firmware | `linuxkpi_wlan` exists in base (used for iwlwifi/mt76?) | Deferred; needs PCIe |
 
