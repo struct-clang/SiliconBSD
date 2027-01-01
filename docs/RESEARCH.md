@@ -441,8 +441,10 @@ Open technical questions:
 3. ANS2 storage: needs a native FreeBSD driver (platform device, RTKit, SART,
    NVMMU, TCB/DMA descriptors).  An initial `apple_ans` foundation now
    exists (`drivers/storage/apple_ans/`, conservative attach + RTKit shmem
-   callbacks + read-only sysctls, compile/VM load only; no RTKit boot/reset
-   or queue path).  Register-level facts are in `drivers/nvme/host/apple.c`;
+   callbacks + read-only sysctls + pure TCB/queue helpers unit-tested with
+   fake registers in VM, compile/VM load only; no RTKit boot/reset or
+   hardware queue path).  Register-level facts are in
+   `drivers/nvme/host/apple.c`;
    the FreeBSD NVMe core's admin/IO queue model is reusable but the Apple
    driver is not a PCI NVMe controller.
 4. PCIe: Apple host bridge init sequence (PHY, clocks, power, MSI) needs a

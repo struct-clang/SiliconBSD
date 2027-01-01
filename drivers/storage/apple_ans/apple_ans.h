@@ -63,14 +63,19 @@
  * Queue and command-tag geometry.
  *
  * Admin and IO queues share one 64-tag space and one interrupt; the admin
- * queue is kept at depth 2 and a single IO queue is used.  The NVMMU TCB
- * array always has 64 slots with a fixed 128-byte pitch (0x4000 bytes).
+ * queue is kept at depth 2 and a single IO queue is used.  Each queue has
+ * its own 64-slot NVMMU TCB array (64 * 0x80 = 0x2000 bytes); the NVMMU
+ * register count is zero-based (63 for depth 64).  Note: U-Boot allocates
+ * a 0x4000-byte array per queue and programs count 127, whereas the Linux
+ * driver and m1n1 address 64 tags at 0x80 pitch; this driver follows the
+ * 64-slot/0x2000 layout and records the difference.
  */
 #define	APPLE_ANS_NVME_AQ_DEPTH		2
 #define	APPLE_ANS_NVME_MAX_QUEUE_DEPTH	64
 #define	APPLE_ANS_NVME_MAX_TAG		0x40
-#define	APPLE_ANS_TCB_SIZE		0x4000
 #define	APPLE_ANS_TCB_PITCH		0x80
+#define	APPLE_ANS_TCB_ARRAY_SIZE	\
+	(APPLE_ANS_NVME_MAX_QUEUE_DEPTH * APPLE_ANS_TCB_PITCH)
 #define	APPLE_ANS_TCB_DMA_FROM_DEVICE	(1U << 0)
 #define	APPLE_ANS_TCB_DMA_TO_DEVICE	(1U << 1)
 #define	APPLE_ANS_BOOT_TIMEOUT_MS	1000
@@ -100,5 +105,18 @@ struct apple_ans_tcb {
 };
 _Static_assert(sizeof(struct apple_ans_tcb) == APPLE_ANS_TCB_PITCH,
     "apple_ans_tcb must match NVMMU pitch");
+_Static_assert(APPLE_ANS_NVME_MAX_QUEUE_DEPTH * sizeof(struct apple_ans_tcb) ==
+    APPLE_ANS_TCB_ARRAY_SIZE,
+    "per-queue TCB array must have 64 entries at 0x80 pitch (0x2000)");
+_Static_assert(APPLE_ANS_NVME_AQ_DEPTH <= APPLE_ANS_NVME_MAX_TAG,
+    "admin queue depth must fit the shared tag space");
+_Static_assert(APPLE_ANS_COPROC_CPU_CONTROL + sizeof(uint32_t) <=
+    APPLE_ANS_COPROC_WINDOW_MIN, "coproc register outside ans window");
+_Static_assert(APPLE_ANS_BOOT_STATUS + sizeof(uint32_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "boot status register outside nvme window");
+_Static_assert(APPLE_ANS_NVMMU_TCB_STAT + sizeof(uint32_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "NVMMU register outside nvme window");
+_Static_assert(APPLE_ANS_LINEAR_IOSQ_DB + sizeof(uint32_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "linear doorbell outside nvme window");
 
 #endif /* _APPLE_ANS_H_ */

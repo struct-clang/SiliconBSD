@@ -170,7 +170,17 @@ docs + infrastructure.
     disk/namespace attachment.  Builds and loads/unloads in QEMU `virt`
     (T33, `tests/logs/drivers-vm-build-ans-2027-01-01.log`); no hardware
     path executed; not hardware-tested.
-  * [ ] TCB/queue descriptor unit harness with fake registers in VM.
+  * [x] Pure TCB/queue descriptor helpers (`apple_ans_desc.h`) and userland
+    unit harness with fake NVMe registers in the FreeBSD build VM
+    (`make vm-ans-unit`, `scripts/ans_desc_test_vm.py`, T34,
+    `tests/logs/ans-desc-unit-2027-01-01.log`): 871 checks pass for T8103
+    setup values, TCB layout/clearing/DMA flags, per-tag/per-queue
+    isolation, 64-tag bounds, admin depth-2/IO depth-64 completion phase
+    wrap and NVMMU invalidation.  Corrects the TCB geometry to a per-queue
+    64-slot `0x2000` array at `0x80` pitch (U-Boot's `0x4000`/count-127
+    discrepancy documented).  **Fake-register unit test only** — helpers
+    are not wired into attach; no Apple MMIO, busdma, SART, IRQ or hardware
+    path executed; not hardware-tested.
   * [ ] Explicit RTKit boot/reset path (clean shutdown before reset, PMGR
     reset assert/reinit/deassert, coprocessor RUN, boot-status poll),
     opt-in until validated.

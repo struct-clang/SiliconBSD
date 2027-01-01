@@ -10,6 +10,7 @@ drivers/storage/
 └── apple_ans/                ANS2 NVMe platform controller (apple_ans.ko)
     ├── apple_ans.c           conservative attach, RTKit shmem callbacks, sysctls
     ├── apple_ans.h           register offsets, TCB layout and geometry
+    ├── apple_ans_desc.h      pure TCB/queue descriptor helpers (unit-testable)
     └── Makefile
 ```
 
@@ -67,11 +68,24 @@ simple-bus nodes.  Its first version is deliberately conservative:
 
 `apple_ans.h` records the T8103 register offsets, boot-status value, queue
 geometry (admin depth 2, combined 64-tag space shared by admin and one IO
-queue, 64-entry NVMMU TCB array of `0x4000` bytes at `0x80` pitch) and the
-128-byte TCB layout.  U-Boot's shorter TCB names the DMA permission bits in
-the opposite order (WRITE=bit0, READ=bit1); the header follows the T8103
-bit0=from-device/bit1=to-device definition for future queue work and no TCB
-is programmed yet.
+queue, 128-byte TCB at `0x80` pitch) and the TCB layout.  Each queue has a
+64-slot NVMMU TCB array (`64 * 0x80 = 0x2000` bytes) and the zero-based
+NVMMU count is 63; U-Boot instead allocates `0x4000` bytes per queue and
+programs count 127, while the Linux driver and m1n1 tracer address 64 tags
+at `0x80` pitch — this driver follows the 64-slot/`0x2000` layout and
+records the discrepancy.  U-Boot's shorter TCB also names the DMA
+permission bits in the opposite order (WRITE=bit0, READ=bit1); the header
+follows the T8103 bit0=from-device/bit1=to-device definition for future
+queue work and no TCB is programmed on hardware yet.
+
+`apple_ans_desc.h` contains pure, hardware-independent helpers for the
+planned queue path: T8103 setup values (`LINEAR_SQ_CTRL`,
+`MAX_PEND_CMDS_CTRL`, `NVMMU_NUM_TCBS`, `AQA`), completion-ring phase/head
+tracking, tag-to-TCB lookup and `apple_ans_tcb_prepare()` (opcode 0,
+command-id/tag, length, PRP1/PRP2 and DMA flags: 0 without PRP1, bit 1
+to-device for host writes, bit 0 from-device for host reads).  These
+helpers are **not** called by the hardware attach path yet; they are
+exercised only by the userland unit test below.
 
 ### Prerequisites and load order
 
@@ -106,11 +120,20 @@ still require attached providers.
   PMGR power-on, MMIO mapping, IRQ allocation, SART/mailbox/reset lookup and
   the busdma/SART shmem callbacks are unexecuted; no Apple hardware was
   touched and no disk/namespace exists.
+* `make vm-ans-unit` (`scripts/ans_desc_test_vm.py`) — compiles
+  `apple_ans.h` + `apple_ans_desc.h` + `tests/unit/ans_desc_test.c` in the
+  FreeBSD 15.2 build VM and runs the userland unit test against a fake NVMe
+  register block, fake TCB arrays and simulated completion rings (T34,
+  `tests/logs/ans-desc-unit-2027-01-01.log`): 871 checks pass for register
+  setup values, TCB layout/clearing/DMA flags, per-tag/per-queue isolation,
+  64-tag bounds, admin depth-2 and IO depth-64 completion phase wrap and
+  NVMMU invalidation.  **Unit test with fake registers only** — no Apple
+  MMIO, `bus_space`, busdma, SART, IRQ or hardware path executed.
 
 ### Next steps
 
-1. VM unit harness for queue/TCB descriptor construction with a fake
-   register window (L3, no hardware).
+1. ~~VM unit harness for queue/TCB descriptor construction with a fake
+   register window (L3, no hardware).~~ Done (T34).
 2. Explicit RTKit boot/reset path (clean shutdown before reset, PMGR reset
    assert/reinit/deassert, coprocessor `RUN`, boot-status polling), keeping
    writes behind explicit opt-in until validated.

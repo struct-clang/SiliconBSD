@@ -1,0 +1,19 @@
+# SiliconBSD ANS2 TCB/queue descriptor unit test
+# generated_utc: 2027-01-01T12:13:18Z
+# source_archive_sha256: 449eccf6ca676c09da395ad506079a335b0604faa780b14dcfbeb816162f4a0a
+# scope: userland unit test with fake NVMe registers in QEMU virt; no Apple hardware I/O, bus_space, busdma, SART or IRQ path
+[vm] FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE GENERIC arm64
+[vm] 15.2-RELEASE
+[clean] root@freebsd:~ # 
+[fetch] root@freebsd:~ # 
+[sha256] 449eccf6ca676c09da395ad506079a335b0604faa780b14dcfbeb816162f4a0a
+[extract] total 40
+[extract] -rw-r--r--  1 root wheel  7291 Jan  1 12:12 ans-desc-unit.tar.gz
+[extract] -rw-r--r--  1 501  staff 16023 Jan  1 12:12 ans_desc_test.c
+[extract] -rw-r--r--  1 501  staff  4862 Jan  1 12:12 apple_ans.h
+[extract] -rw-r--r--  1 501  staff  4393 Jan  1 12:09 apple_ans_desc.h
+[compile] COMPILE_RC=0
+[run] ANS_DESC_UNIT_RESULT=PASS checks=871 failures=0
+[run] UNIT_RC=0
+RESULT: PASS (userland descriptor/ring unit test with fake registers in QEMU virt; not hardware or driver execution)
+poweroff_clean: True

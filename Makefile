@@ -20,7 +20,7 @@ BOOT_PY   := scripts/vm_serial.py
         export install vm-test vm-smoke vm-fdt vm-fdt-console clean clean-vm status \
         m1n1 dtb check-dtb simulate-dtb dtbs uboot-vm boot-bin native-image vm-bringup \
         vm-simplefb check-boot clean-image vm-clean-test vm-drivers check-dart \
-        check-smc check-ans
+        check-smc check-ans vm-ans-unit
 
 help:
 	@echo "SiliconBSD — host build/test targets"
@@ -52,6 +52,7 @@ help:
 	@echo "  make clean-image   build clean VM baseline qcow2 + raw from build disk"
 	@echo "  make vm-clean-test boot clean qcow2 and raw images (snapshot/read-only)"
 	@echo "  make vm-drivers  build + kldload/kldunload drivers/soc+drivers/storage modules in snapshot VM"
+	@echo "  make vm-ans-unit  build+run ANS2 TCB/queue descriptor unit test with fake registers in VM"
 	@echo "  make status      show build inputs and captured log files"
 	@echo "  make clean-vm    remove VM disks (keeps downloaded archives)"
 
@@ -155,6 +156,10 @@ vm-clean-test:
 vm-drivers:
 	$(PYTHON) scripts/build_drivers_vm.py --mem 2048 --cpus 2 \
 		--log $(LOG_DIR)/drivers-vm-build-$(shell date -u +%Y-%m-%d).log
+
+vm-ans-unit:
+	$(PYTHON) scripts/ans_desc_test_vm.py --mem 2048 --cpus 2 \
+		--log $(LOG_DIR)/ans-desc-unit-$(shell date -u +%Y-%m-%d).log
 
 status:
 	@echo "Inputs:"

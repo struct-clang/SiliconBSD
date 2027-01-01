@@ -548,8 +548,12 @@ Current modules:
   reset/IRQ/SART/busdma-shmem paths and all hardware behavior remain
   untested.  Latest transcript:
   `tests/logs/drivers-vm-build-ans-2027-01-01.log` (T33; all eight modules,
-  source archive SHA-256 `6bca4138…b89b`, `apple_ans.ko` 19,432 bytes
-  SHA-256 `9a9c2572…410e`; previous final SoC log
+  source archive SHA-256 `d818a77c…2886` after adding the pure
+  `apple_ans_desc.h` helper header; `apple_ans.ko` 19,432 bytes SHA-256
+  `9a9c2572…410e` unchanged — a separate userland fake-register descriptor
+  unit test (`make vm-ans-unit`, T34, log
+  `tests/logs/ans-desc-unit-2027-01-01.log`) exercises those helpers;
+  previous final SoC log
   `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`, T31; initial
   T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`; T28 SMC log
   `drivers-vm-build-smc-2026-12-31.log`; DART log

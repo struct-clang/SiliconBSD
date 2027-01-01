@@ -39,9 +39,26 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   no namespace/disk attachment.  `apple_ans.h` records T8103 offsets
   (`0x44` RUN bit4, `0x1210`, `0x1300 == 0xde71ce55`, `0x1304`, `0x24008`,
   `0x24908`..`0x24910`, `0x28100`..`0x28120`), admin depth 2, combined
-  64-tag space, 0x4000 TCB area at 0x80 pitch and the statically asserted
-  128-byte TCB struct; U-Boot's opposite DMA-flag naming is documented and
+  64-tag space, per-queue 64-slot `0x2000` TCB array at 0x80 pitch and the
+  statically asserted 128-byte TCB struct; U-Boot's opposite DMA-flag
+  naming and its `0x4000`-byte/count-127 TCB allocation are documented and
   not relied upon.
+* `drivers/storage/apple_ans/apple_ans_desc.h` — pure, hardware-independent
+  ANS2 TCB/queue descriptor helpers (no MMIO/bus access): T8103 setup values
+  (`LINEAR_SQ_CTRL`, `MAX_PEND_CMDS_CTRL`, `NVMMU_NUM_TCBS`, `AQA`),
+  completion-ring phase/head tracking with wrap toggle, tag-to-TCB lookup
+  bounded to 64 tags, TCB clear and `apple_ans_tcb_prepare()` (opcode 0,
+  command id/length/PRP1/PRP2, DMA flags 0 / from-device bit 0 /
+  to-device bit 1).  Included by `apple_ans.c` but **not called by the
+  hardware attach path**; no register writes or TCB programming on
+  hardware.
+* `tests/unit/ans_desc_test.c` + `scripts/ans_desc_test_vm.py` +
+  `make vm-ans-unit` — userland unit test compiled and run in the FreeBSD
+  15.2 build VM against fake NVMe registers and fake admin/IO TCB arrays:
+  871 checks covering layout/offsets, setup values, TCB clear/prepare/DMA
+  flags, per-tag and per-queue isolation, 64-tag bounds, admin depth-2 and
+  IO depth-64 CQ phase wrap, and NVMMU invalidation; no Apple MMIO,
+  `bus_space`, busdma, SART, IRQ or driver path.
 * `drivers/storage/Makefile`, top-level `drivers/Makefile` (`SUBDIR= soc
   storage`), `drivers/storage/README.md`; `scripts/build_drivers_vm.py` now
   packs `drivers/` (archive root `drivers/`), builds `soc/` and `storage/`,
@@ -67,9 +84,10 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   order mbox 63/SART 64 before ANS2 65; no warnings.  Static DTB check only;
   no driver/MMIO/PMGR/SART/mailbox/RTKit/IRQ/queue path executed.
 * T33: **PASS** (`scripts/build_drivers_vm.py --log
-  tests/logs/drivers-vm-build-ans-2027-01-01.log`) — source archive SHA-256
-  `6bca4138…b89b`; all eight modules built with `-Werror`; existing seven
-  module hashes unchanged; `apple_ans.ko` 19,432 bytes SHA-256
+  tests/logs/drivers-vm-build-ans-2027-01-01.log`, rebuilt after adding
+  `apple_ans_desc.h`) — source archive SHA-256 `d818a77c…2886` (initial
+  archive `6bca4138…b89b`); all eight modules built with `-Werror`; all
+  module hashes unchanged including `apple_ans.ko` 19,432 bytes SHA-256
   `9a9c2572…410e`; all eight loaded in order id=2..9 (`apple_ans` id=6 as
   `simplebus/apple_ans`), unloaded reverse id=9..2 with RC=0 and clean
   poweroff.  **Compile + module registration/load/unload only**: QEMU `virt`
@@ -77,6 +95,14 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   MMIO mapping, IRQ allocation, SART/mailbox/reset lookup, busdma/SART
   shmem callbacks and all other hardware paths are unexecuted; no Apple
   hardware touched; not hardware-tested.
+* T34: **PASS** (`make vm-ans-unit`,
+  `tests/logs/ans-desc-unit-2027-01-01.log`) — userland descriptor/ring
+  unit test (`ans_desc_test.c` against `apple_ans.h`/`apple_ans_desc.h` and
+  a fake NVMe register/TCB model) built with `cc -std=gnu11 -O2 -Wall
+  -Wextra -Werror` in the FreeBSD 15.2 build VM; `ANS_DESC_UNIT_RESULT=PASS
+  checks=871 failures=0`; clean poweroff.  **Fake-register unit test only**:
+  no Apple MMIO, `bus_space`, busdma, SART, IRQ or `apple_ans` probe/attach
+  path executed; no Apple hardware touched; not hardware-tested.
 
 ## [Unreleased] — 2026-12-31 (Milestone 3: SMC child cells + hwmon sensor cell)
 

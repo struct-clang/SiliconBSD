@@ -69,6 +69,7 @@
 #include <dev/ofw/ofw_bus_subr.h>
 
 #include "apple_ans.h"
+#include "apple_ans_desc.h"
 #include "apple_mailbox.h"
 #include "apple_pmgr.h"
 #include "apple_rtkit.h"

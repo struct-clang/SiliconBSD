@@ -1,18 +1,18 @@
 # SiliconBSD drivers/ VM compile/load test
-# generated_utc: 2027-01-01T12:02:40Z
-# source_archive_sha256: 6bca413855fa830d9f7fe2db0e489ca0f1c9a43fddb467eddbb82f1d6edfb89b
+# generated_utc: 2027-01-01T12:14:47Z
+# source_archive_sha256: d818a77ccd24a44d3bb7fb4f8535e00bf6745d966ad471fce9dba22a87762886
 # scope: compile + kldload/kldunload in QEMU virt only; no Apple hardware I/O is exercised
 [vm] FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE GENERIC arm64
 [vm] 15.2-RELEASE
 [vm] SRC_OBJ_OK
 [clean] root@freebsd:~ # 
 [vm] root@freebsd:~ # 
-[sha256] 6bca413855fa830d9f7fe2db0e489ca0f1c9a43fddb467eddbb82f1d6edfb89b
+[sha256] d818a77ccd24a44d3bb7fb4f8535e00bf6745d966ad471fce9dba22a87762886
 [vm] total 16
-[vm] -rw-r--r--  1 501  staff 332 Jan  1 12:01 Makefile
-[vm] -rw-r--r--  1 501  staff 714 Dec 28 17:28 README.md
-[vm] drwxr-xr-x  9 root wheel 512 Jan  1 12:02 soc
-[vm] drwxr-xr-x  3 root wheel 512 Jan  1 12:02 storage
+[vm] -rw-r--r--  1 501  staff  332 Jan  1 12:01 Makefile
+[vm] -rw-r--r--  1 501  staff 1203 Jan  1 12:04 README.md
+[vm] drwxr-xr-x  9 root wheel  512 Jan  1 12:14 soc
+[vm] drwxr-xr-x  3 root wheel  512 Jan  1 12:14 storage
 [build] ===> soc (clean)
 [build] ===> soc/apple_pmgr (clean)
 [build] rm -f export_syms machine apple_pmgr.ko apple_pmgr.kld apple_pmgr.o opt_platform.h device_if.h bus_if.h ofw_bus_if.h hwreset_if.h syscon_if.h
@@ -132,7 +132,7 @@
 [build] ld -m aarch64elf -Bshareable -znotext -znorelro -warn-common --build-id=sha1 --no-relax -zbti-report=error  -o apple_ans.ko apple_ans.kld
 [build] objcopy --strip-debug apple_ans.ko
 [build] BUILD_RC=0
-[artifact] -rwxr-xr-x  1 root wheel 18872 Jan  1 12:02 /root/drivers/soc/apple_pmgr/apple_pmgr.ko
+[artifact] -rwxr-xr-x  1 root wheel 18872 Jan  1 12:14 /root/drivers/soc/apple_pmgr/apple_pmgr.ko
 [artifact] SHA256 (/root/drivers/soc/apple_pmgr/apple_pmgr.ko) = ac0c6d2aca37e7d5afdfd54c3004cce740a4a6d1bc2f80bbe897c5f9ccec7b5c
 [kldload] Loaded /root/drivers/soc/apple_pmgr/apple_pmgr.ko, id=2
 [kldload] KLDLOAD_RC=0
@@ -140,7 +140,7 @@
 [kldstat]                 501 simplebus/apple_pinctrl
 [kldstat]  2    1 0xffff0000a5e00000    24000 apple_pmgr.ko (/root/drivers/soc/apple_pmgr/apple_pmgr.ko)
 [kldstat]                 644 simplebus/apple_pmgr
-[artifact] -rwxr-xr-x  1 root wheel 14928 Jan  1 12:02 /root/drivers/soc/apple_sart/apple_sart.ko
+[artifact] -rwxr-xr-x  1 root wheel 14928 Jan  1 12:14 /root/drivers/soc/apple_sart/apple_sart.ko
 [artifact] SHA256 (/root/drivers/soc/apple_sart/apple_sart.ko) = 284fcac58bf06e3c36f08c214f8ca5ec5232d7ad5d15ffaf6afc432b45054a82
 [kldload] Loaded /root/drivers/soc/apple_sart/apple_sart.ko, id=3
 [kldload] KLDLOAD_RC=0
@@ -150,7 +150,7 @@
 [kldstat]                 644 simplebus/apple_pmgr
 [kldstat]  3    1 0xffff0000a5e24000    23000 apple_sart.ko (/root/drivers/soc/apple_sart/apple_sart.ko)
 [kldstat]                 645 simplebus/apple_sart
-[artifact] -rwxr-xr-x  1 root wheel 15816 Jan  1 12:02 /root/drivers/soc/apple_mailbox/apple_mailbox.ko
+[artifact] -rwxr-xr-x  1 root wheel 15816 Jan  1 12:14 /root/drivers/soc/apple_mailbox/apple_mailbox.ko
 [artifact] SHA256 (/root/drivers/soc/apple_mailbox/apple_mailbox.ko) = ea9b2922fcb27a28d85798bd3626d0fa9296fa9759ab0574037e7ffcebe1bc51
 [kldload] Loaded /root/drivers/soc/apple_mailbox/apple_mailbox.ko, id=4
 [kldload] KLDLOAD_RC=0
@@ -162,7 +162,7 @@
 [kldstat]                 645 simplebus/apple_sart
 [kldstat]  4    1 0xffff0000a5e47000    23000 apple_mailbox.ko (/root/drivers/soc/apple_mailbox/apple_mailbox.ko)
 [kldstat]                 646 simplebus/apple_mailbox
-[artifact] -rwxr-xr-x  1 root wheel 22400 Jan  1 12:02 /root/drivers/soc/apple_rtkit/apple_rtkit.ko
+[artifact] -rwxr-xr-x  1 root wheel 22400 Jan  1 12:14 /root/drivers/soc/apple_rtkit/apple_rtkit.ko
 [artifact] SHA256 (/root/drivers/soc/apple_rtkit/apple_rtkit.ko) = 462a3423da021342ebdd1415a4a17e221692e0c4bfa280b3dd4ecb14f6baa3e0
 [kldload] Loaded /root/drivers/soc/apple_rtkit/apple_rtkit.ko, id=5
 [kldload] KLDLOAD_RC=0
@@ -176,7 +176,7 @@
 [kldstat]                 646 simplebus/apple_mailbox
 [kldstat]  5    1 0xffff0000a5e6a000    25000 apple_rtkit.ko (/root/drivers/soc/apple_rtkit/apple_rtkit.ko)
 [kldstat]                 647 apple_rtkit
-[artifact] -rwxr-xr-x  1 root wheel 19432 Jan  1 12:02 /root/drivers/storage/apple_ans/apple_ans.ko
+[artifact] -rwxr-xr-x  1 root wheel 19432 Jan  1 12:14 /root/drivers/storage/apple_ans/apple_ans.ko
 [artifact] SHA256 (/root/drivers/storage/apple_ans/apple_ans.ko) = 9a9c25721afedb7af0bbf438b8bc851bdd8cb9d447f6ed26df602d3bce79410e
 [kldload] Loaded /root/drivers/storage/apple_ans/apple_ans.ko, id=6
 [kldload] KLDLOAD_RC=0
@@ -192,7 +192,7 @@
 [kldstat]                 647 apple_rtkit
 [kldstat]  6    1 0xffff0000a5e8f000    24000 apple_ans.ko (/root/drivers/storage/apple_ans/apple_ans.ko)
 [kldstat]                 648 simplebus/apple_ans
-[artifact] -rwxr-xr-x  1 root wheel 18632 Jan  1 12:02 /root/drivers/soc/apple_dart/apple_dart.ko
+[artifact] -rwxr-xr-x  1 root wheel 18632 Jan  1 12:14 /root/drivers/soc/apple_dart/apple_dart.ko
 [artifact] SHA256 (/root/drivers/soc/apple_dart/apple_dart.ko) = 99f1d44aa9c2dd55a93b0893423ca93d0de54efb228091a169fa95e9b1f5e1b7
 [kldload] Loaded /root/drivers/soc/apple_dart/apple_dart.ko, id=7
 [kldload] KLDLOAD_RC=0
@@ -210,7 +210,7 @@
 [kldstat]                 648 simplebus/apple_ans
 [kldstat]  7    1 0xffff0000a5eb3000    24000 apple_dart.ko (/root/drivers/soc/apple_dart/apple_dart.ko)
 [kldstat]                 649 simplebus/apple_dart
-[artifact] -rwxr-xr-x  1 root wheel 28008 Jan  1 12:02 /root/drivers/soc/apple_smc/apple_smc.ko
+[artifact] -rwxr-xr-x  1 root wheel 28008 Jan  1 12:14 /root/drivers/soc/apple_smc/apple_smc.ko
 [artifact] SHA256 (/root/drivers/soc/apple_smc/apple_smc.ko) = 088124a8c18ab1856090c2168fb8fd0a82bd96f572ea06e080f9957ad2ec901f
 [kldload] Loaded /root/drivers/soc/apple_smc/apple_smc.ko, id=8
 [kldload] KLDLOAD_RC=0
@@ -230,7 +230,7 @@
 [kldstat]                 649 simplebus/apple_dart
 [kldstat]  8    1 0xffff0000a5ed7000    25000 apple_smc.ko (/root/drivers/soc/apple_smc/apple_smc.ko)
 [kldstat]                 650 simplebus/apple_smc
-[artifact] -rwxr-xr-x  1 root wheel 14320 Jan  1 12:02 /root/drivers/soc/apple_smc_hwmon/apple_smc_hwmon.ko
+[artifact] -rwxr-xr-x  1 root wheel 14320 Jan  1 12:14 /root/drivers/soc/apple_smc_hwmon/apple_smc_hwmon.ko
 [artifact] SHA256 (/root/drivers/soc/apple_smc_hwmon/apple_smc_hwmon.ko) = 99dfa9115e32e3a6e70f94d19e1595833f48744a960566c7118ba1cb4fd87548
 [kldload] Loaded /root/drivers/soc/apple_smc_hwmon/apple_smc_hwmon.ko, id=9
 [kldload] KLDLOAD_RC=0
