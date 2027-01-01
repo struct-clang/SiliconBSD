@@ -3,6 +3,81 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
+## [Unreleased] — 2027-01-01 (Milestone 3: ANS2 DT audit + initial `apple_ans` foundation)
+
+### Added
+
+* `scripts/audit_ans_dtb.py` + `make check-ans` — host-side static audit of
+  the `t8103-j313.dtb` ANS2 NVMe node against `apple_ans` assumptions:
+  enabled `/soc/nvme@27bcc0000` simple-bus child with `apple,t8103-nvme-ans2`/
+  `apple,nvme-ans2`, `nvme` 0x27bcc0000+0x40000 and `ans` 0x277400000+0x4000
+  windows, one 3-cell IRQ, `apple,sart` phandle 0xa4 ->
+  `/soc/iommu@27bc50000` (SART, **not** DART), `mboxes` phandle 0xa3 ->
+  `/soc/mbox@277408000` (`#mbox-cells=0`, 4 IRQ names), PMGR power domains
+  `ans` -> `ans2` (0x79) and `apcie0` -> `apcie_st` (0xa5), PMGR reset 0x79,
+  DT order (mbox 63, SART 64, ANS2 65) and required module load order.
+  Static DTB check only.
+* `drivers/storage/apple_ans/apple_ans.c`, `apple_ans.h`, `Makefile` —
+  initial native FreeBSD ANS2 NVMe platform controller foundation,
+  independent BSD-2-Clause implementation written from documented hardware
+  behaviour/register facts and the NVMe specification (GPL-2.0 Asahi
+  `drivers/nvme/host/apple.c` and GPL-2.0+ U-Boot `drivers/nvme/nvme_apple.c`
+  consulted as factual references only; no code copied).  Probes
+  `apple,t8103-nvme-ans2` / `apple,nvme-ans2`, powers PMGR consumer domains
+  with `apple_pmgr_power_on_consumer()`, maps `nvme`/`ans` windows, allocates
+  IRQ resource 0 without a handler, resolves SART (not DART) via
+  `apple_sart_from_phandle()`, mailbox via `apple_mbox_get(dev, 0)` and PMGR
+  reset via `hwreset_get_by_ofw_idx()` (reset never asserted), registers
+  read-only sysctls (`nvme_base`, `nvme_size`, `ans_base`, `ans_size`, `irq`,
+  `boot_status`, `coproc_ctrl`, `nvme_cap`), and supplies RTKit
+  `shmem_setup`/`shmem_destroy` callbacks using page-aligned coherent
+  single-segment busdma memory plus `apple_sart_add_allowed_region()`/
+  `apple_sart_remove_allowed_region()`.  `MODULE_DEPEND` on `apple_pmgr`,
+  `apple_sart`, `apple_mailbox`, `apple_rtkit`.  **No**
+  `apple_rtkit_init`/boot/wake/shutdown, no reset assert/deassert, no
+  register writes, no queue/NVMMU/TCB programming, no interrupt handler and
+  no namespace/disk attachment.  `apple_ans.h` records T8103 offsets
+  (`0x44` RUN bit4, `0x1210`, `0x1300 == 0xde71ce55`, `0x1304`, `0x24008`,
+  `0x24908`..`0x24910`, `0x28100`..`0x28120`), admin depth 2, combined
+  64-tag space, 0x4000 TCB area at 0x80 pitch and the statically asserted
+  128-byte TCB struct; U-Boot's opposite DMA-flag naming is documented and
+  not relied upon.
+* `drivers/storage/Makefile`, top-level `drivers/Makefile` (`SUBDIR= soc
+  storage`), `drivers/storage/README.md`; `scripts/build_drivers_vm.py` now
+  packs `drivers/` (archive root `drivers/`), builds `soc/` and `storage/`,
+  and loads `apple_ans` after `apple_rtkit` (reverse-order unload);
+  `drivers/README.md` and `drivers/soc/README.md` updated.
+* Documentation corrections/updates: `docs/DRIVER_AUDIT.md` (§2.6/§2.7 fixed
+  to state ANS2 uses SART, not DART; records the BSD-2-Clause independent
+  implementation decision and initial foundation), `docs/ARCHITECTURE.md`,
+  `docs/ROADMAP.md`, `docs/TESTING.md`, `docs/HARDWARE_SUPPORT.md`,
+  `docs/BUILDING.md`, `docs/RESEARCH.md`, `docs/INSTALLATION.md`,
+  `docs/RECOVERY.md`, `docs/UPSTREAM.md`, `README.md`, `Makefile`.
+
+### Verified
+
+* T32: **PASS** (`make check-ans`,
+  `tests/logs/ans-dtb-audit-2027-01-01.log`) — `t8103-j313.dtb` SHA-256
+  `75c0fc72…525d`; one enabled `/soc/nvme@27bcc0000`; `nvme`
+  0x27bcc0000+0x40000 and `ans` 0x277400000+0x4000; IRQ specifier `0,590,4`;
+  `apple,sart` 0xa4 -> `/soc/iommu@27bc50000` (`apple,t8103-sart`,
+  0x27bc50000+0x10000); `mboxes` 0xa3 -> `/soc/mbox@277408000`
+  (`apple,t8103-asc-mailbox`, `#mbox-cells=0`, 4 IRQ names); PMGR domains
+  `ans2` (0x79) and `apcie_st` (0xa5); reset 0x79 (`#reset-cells=0`); DT
+  order mbox 63/SART 64 before ANS2 65; no warnings.  Static DTB check only;
+  no driver/MMIO/PMGR/SART/mailbox/RTKit/IRQ/queue path executed.
+* T33: **PASS** (`scripts/build_drivers_vm.py --log
+  tests/logs/drivers-vm-build-ans-2027-01-01.log`) — source archive SHA-256
+  `6bca4138…b89b`; all eight modules built with `-Werror`; existing seven
+  module hashes unchanged; `apple_ans.ko` 19,432 bytes SHA-256
+  `9a9c2572…410e`; all eight loaded in order id=2..9 (`apple_ans` id=6 as
+  `simplebus/apple_ans`), unloaded reverse id=9..2 with RC=0 and clean
+  poweroff.  **Compile + module registration/load/unload only**: QEMU `virt`
+  has no ANS2/SART/mailbox/RTKit/PMGR nodes, so probe/attach, PMGR power-on,
+  MMIO mapping, IRQ allocation, SART/mailbox/reset lookup, busdma/SART
+  shmem callbacks and all other hardware paths are unexecuted; no Apple
+  hardware touched; not hardware-tested.
+
 ## [Unreleased] — 2026-12-31 (Milestone 3: SMC child cells + hwmon sensor cell)
 
 ### Added

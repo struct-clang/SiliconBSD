@@ -74,7 +74,9 @@ This is a developer/test VM image only; it is not an installer layout.
 ### 2.3 RAM-root native bring-up image (host-side artifact, QEMU-validated)
 
 Because a normal FreeBSD root partition cannot be read on Apple Silicon
-without an ANS2 storage driver, the first native bring-up target is a
+without a functional ANS2 storage driver (the out-of-tree `apple_ans`
+foundation is attach/diagnostic only and does not attach disks yet), the
+first native bring-up target is a
 self-contained ESP: firmware/U-Boot reads the loader, kernel and a small UFS
 root image from the ESP, and the kernel mounts that image from RAM as
 `md(4)`:
@@ -146,7 +148,9 @@ What this proves and what it does not:
   `hw.fdt.console` to `/soc/serial@235200000`; it has not been booted in a
   VM or on a Mac. The m1n1/U-Boot chain, Apple DT handoff, UART node path,
   display/`simplefb` output and firmware ESP access remain unvalidated. The
-  Mac's internal SSD is not supported by FreeBSD 15.2 (no ANS2 driver), so
+  Mac's internal SSD is not supported by FreeBSD 15.2 (no functional ANS2
+  storage driver; the `apple_ans` foundation does not attach namespaces or
+  disks), so
   this image is a diagnostic/recovery shell, not a usable installed system
   and not an installer.
 
@@ -222,7 +226,8 @@ must not be attempted without all of the following:
    under `tests/logs/` with an `hw-` prefix. Do not write to the internal
    SSD during bring-up.
 
-Expected limits if the boot reaches FreeBSD on M1: no ANS2/NVMe root, no
+Expected limits if the boot reaches FreeBSD on M1: no ANS2/NVMe root (the
+`apple_ans` foundation is not an attachable storage driver yet), no
 Apple PCIe/DWC3/USB, no internal keyboard/trackpad, no SMC poweroff, and
 `simplefb` display output is unproven. A failure to reach the serial
 console is therefore an expected possible outcome, not a regression in the

@@ -20,7 +20,7 @@ BOOT_PY   := scripts/vm_serial.py
         export install vm-test vm-smoke vm-fdt vm-fdt-console clean clean-vm status \
         m1n1 dtb check-dtb simulate-dtb dtbs uboot-vm boot-bin native-image vm-bringup \
         vm-simplefb check-boot clean-image vm-clean-test vm-drivers check-dart \
-        check-smc
+        check-smc check-ans
 
 help:
 	@echo "SiliconBSD — host build/test targets"
@@ -40,6 +40,7 @@ help:
 	@echo "  make check-dtb   validate t8103-j313.dtb against FreeBSD boot requirements"
 	@echo "  make check-dart  audit DART nodes in t8103-j313.dtb against driver assumptions"
 	@echo "  make check-smc   audit SMC node, SRAM and mailbox in t8103-j313.dtb"
+	@echo "  make check-ans   audit ANS2 NVMe node, SART, mailbox and PMGR refs in t8103-j313.dtb"
 	@echo "  make simulate-dtb  simulate m1n1 + U-Boot DT fixups on t8103-j313 (host only)"
 	@echo "  make dtbs        compile all Asahi Apple DTBs into build/dt/apple/"
 	@echo "  make uboot-vm    build Asahi U-Boot in a fresh FreeBSD VM"
@@ -50,7 +51,7 @@ help:
 	@echo "  make check-boot  static host check of boot.bin and both ESP images"
 	@echo "  make clean-image   build clean VM baseline qcow2 + raw from build disk"
 	@echo "  make vm-clean-test boot clean qcow2 and raw images (snapshot/read-only)"
-	@echo "  make vm-drivers  build + kldload/kldunload drivers/soc modules in snapshot VM"
+	@echo "  make vm-drivers  build + kldload/kldunload drivers/soc+drivers/storage modules in snapshot VM"
 	@echo "  make status      show build inputs and captured log files"
 	@echo "  make clean-vm    remove VM disks (keeps downloaded archives)"
 
@@ -109,6 +110,9 @@ check-dart: dtb
 
 check-smc: dtb
 	$(PYTHON) scripts/audit_smc_dtb.py --dtb build/dt/t8103-j313.dtb
+
+check-ans: dtb
+	$(PYTHON) scripts/audit_ans_dtb.py --dtb build/dt/t8103-j313.dtb
 
 simulate-dtb: dtb
 	$(PYTHON) scripts/simulate_apple_dtb.py \

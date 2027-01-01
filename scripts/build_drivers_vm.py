@@ -4,7 +4,7 @@ disposable FreeBSD 15.2 arm64 VM on QEMU/HVF.
 
 The build VM (siliconbsd-build-15.2.qcow2) already contains /usr/src and the
 GENERIC kernel object tree.  We boot it with QEMU -snapshot so it is never
-modified, upload Project/drivers/soc/ recursively over the host HTTP server,
+modified, upload Project/drivers/ recursively over the host HTTP server,
 build every kernel module against the FreeBSD 15.2 sources, and
 kldload/kldunload each one.
 
@@ -40,20 +40,21 @@ sys.path.insert(0, HERE)
 from vm_serial import QemuVM  # noqa: E402
 from freebsd_vm_build import UploadServer  # noqa: E402
 
-DRIVERS_DIR = os.path.join(PROJECT, "drivers/soc")
+DRIVERS_DIR = os.path.join(PROJECT, "drivers")
 BUILD_DISK = os.path.join(PROJECT, "build/vm/siliconbsd-build-15.2.qcow2")
 OUT_DIR = os.path.join(PROJECT, "build/drivers-out")
 HTTP_PORT = 8124
 UPLOAD_PORT = 8125
 KERNBUILDDIR = "/usr/obj/usr/src/arm64.aarch64/sys/GENERIC"
 MODULES = (
-    ("apple_pmgr", "apple_pmgr/apple_pmgr.ko"),
-    ("apple_sart", "apple_sart/apple_sart.ko"),
-    ("apple_mailbox", "apple_mailbox/apple_mailbox.ko"),
-    ("apple_rtkit", "apple_rtkit/apple_rtkit.ko"),
-    ("apple_dart", "apple_dart/apple_dart.ko"),
-    ("apple_smc", "apple_smc/apple_smc.ko"),
-    ("apple_smc_hwmon", "apple_smc_hwmon/apple_smc_hwmon.ko"),
+    ("apple_pmgr", "soc/apple_pmgr/apple_pmgr.ko"),
+    ("apple_sart", "soc/apple_sart/apple_sart.ko"),
+    ("apple_mailbox", "soc/apple_mailbox/apple_mailbox.ko"),
+    ("apple_rtkit", "soc/apple_rtkit/apple_rtkit.ko"),
+    ("apple_ans", "storage/apple_ans/apple_ans.ko"),
+    ("apple_dart", "soc/apple_dart/apple_dart.ko"),
+    ("apple_smc", "soc/apple_smc/apple_smc.ko"),
+    ("apple_smc_hwmon", "soc/apple_smc_hwmon/apple_smc_hwmon.ko"),
 )
 # Modules with no matching device node in QEMU virt (library modules and
 # child-cell drivers that only attach below an Apple SMC device node).
@@ -80,14 +81,14 @@ def make_source_archive(dest_dir):
         for name in sorted(names):
             if name in ("Makefile", "README.md") or name.endswith((".c", ".h")):
                 files.append(os.path.join(root, name))
-    tgz = os.path.join(dest_dir, "drivers-soc.tar.gz")
+    tgz = os.path.join(dest_dir, "drivers.tar.gz")
     with tarfile.open(tgz, "w:gz") as tf:
         for f in files:
-            arc = os.path.join("drivers-soc", os.path.relpath(f, DRIVERS_DIR))
+            arc = os.path.join("drivers", os.path.relpath(f, DRIVERS_DIR))
             tf.add(f, arcname=arc)
     h = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
     with open(tgz + ".sha256", "w") as f:
-        f.write(f"{h}  drivers-soc.tar.gz\n")
+        f.write(f"{h}  drivers.tar.gz\n")
     print(f"[host] source archive {tgz} sha256={h}", flush=True)
     return tgz, h
 
@@ -123,7 +124,7 @@ def main():
 
     try:
         tgz, src_sha = make_source_archive(stage_dir)
-        shutil.copyfile(tgz, os.path.join(tmp, "drivers-soc.tar.gz"))
+        shutil.copyfile(tgz, os.path.join(tmp, "drivers.tar.gz"))
         httpd = start_http_server(tmp, HTTP_PORT)
         uploads = UploadServer(OUT_DIR, UPLOAD_PORT)
         uploads.start()
@@ -155,7 +156,7 @@ def main():
                     raise RuntimeError(f"command failed: {cmd}")
                 return text
 
-            logline("# SiliconBSD drivers/soc VM compile/load test")
+            logline("# SiliconBSD drivers/ VM compile/load test")
             logline(f"# generated_utc: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}")
             logline(f"# source_archive_sha256: {src_sha}")
             logline("# scope: compile + kldload/kldunload in QEMU virt only; "
@@ -164,17 +165,17 @@ def main():
             sh("uname -a; freebsd-version", tag="vm")
             sh("test -f /usr/src/sys/conf/kmod.mk && test -d " + KERNBUILDDIR +
                " && echo SRC_OBJ_OK || echo SILICONBSD_FAIL")
-            sh("rm -rf /root/drivers-soc /root/drivers-soc.tar.gz", tag="clean")
-            sh(f"fetch -q -o /root/drivers-soc.tar.gz "
-               f"http://10.0.2.2:{HTTP_PORT}/drivers-soc.tar.gz", timeout=120)
-            got = sh("sha256 -q /root/drivers-soc.tar.gz", tag="sha256")
+            sh("rm -rf /root/drivers /root/drivers.tar.gz", tag="clean")
+            sh(f"fetch -q -o /root/drivers.tar.gz "
+               f"http://10.0.2.2:{HTTP_PORT}/drivers.tar.gz", timeout=120)
+            got = sh("sha256 -q /root/drivers.tar.gz", tag="sha256")
             if src_sha not in got:
                 raise RuntimeError(f"guest source sha256 mismatch: {got!r}")
-            sh("tar -xzf /root/drivers-soc.tar.gz -C /root && "
-               "ls -l /root/drivers-soc")
+            sh("tar -xzf /root/drivers.tar.gz -C /root && "
+               "ls -l /root/drivers")
 
             build = sh(
-                "cd /root/drivers-soc && make SYSDIR=/usr/src/sys "
+                "cd /root/drivers && make SYSDIR=/usr/src/sys "
                 f"KERNBUILDDIR={KERNBUILDDIR} clean all 2>&1; "
                 "rc=$?; echo BUILD_RC=$rc",
                 timeout=300, tag="build", check=False)
@@ -185,7 +186,7 @@ def main():
             # keep all modules loaded, then unload in reverse order.
             loaded = []
             for mod, rel in MODULES:
-                ko = f"/root/drivers-soc/{rel}"
+                ko = f"/root/drivers/{rel}"
                 sh(f"ls -l {ko} && sha256 {ko}", tag="artifact")
                 load = sh(f"kldload -v {ko}; echo KLDLOAD_RC=$?",
                           tag="kldload", check=False)

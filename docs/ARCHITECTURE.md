@@ -213,8 +213,10 @@ hardware yet.
   698,072-byte image. `scripts/build-boot-bin.sh` and
   `scripts/validate-boot-artifacts.py` check this host-side (T17), but the
   image has not been handed from m1n1 to U-Boot yet.
-* **First physical boot limits.** FreeBSD 15.2 has no Apple ANS2 storage
-  driver (and no Apple PCIe/DWC3/USB driver yet), so a native boot can at
+* **First physical boot limits.** FreeBSD 15.2 has no functional Apple ANS2
+  storage driver (the out-of-tree `apple_ans` foundation does not attach
+  namespaces or disks yet, and there is no Apple PCIe/DWC3/USB driver yet),
+  so a native boot can at
   best load `loader.efi`/kernel from a firmware-readable ESP and then will
   not find a root filesystem (expected `mountroot` panic). Standalone
   m1n1/U-Boot also have no host-side serial console; the m1n1 proxy/hypervisor
@@ -296,9 +298,9 @@ until upstreamed.
 | `apple_wdog` | in 15.2 upstream | — | watchdog + reset |
 | `apple_pinctrl` | in 15.2 upstream | — | GPIO (IRQ support to add) |
 | `apple_pmgr` (power states / reset) | native out-of-tree module (`drivers/soc/apple_pmgr/`, MIT option of Asahi `pmgr-pwrstate.c`); **Compiles; Tested in VM (module load/unload only)** | syscon/hwreset (15.2 built-ins) | PMGR pwrstate on/off/status, auto-PM, min-state, force flags, always-on, externally-clocked, multi-parent recursion, `hwreset` OFW provider and phandle/consumer helpers; no Linux genpd/refcounting; no PMGR node in VM, so probe/syscon/power/reset paths are unexercised; `apple_sart`/`apple_mailbox` attach call the power helper (unexecuted, no power-off on detach); not hardware-tested |
-| `apple_mailbox`, `apple_rtkit`, `apple_sart` | native out-of-tree modules (`drivers/soc/`, MIT option of Asahi code); **Compiles; Tested in VM (module load/unload only)** | PMGR module (`apple_sart`/`apple_mailbox` attach call `apple_pmgr_power_on_consumer()`, unexecuted in VM); consumer `shmem_setup`; SMC core is the first RTKit consumer | Coprocessor mailbox, RTKit firmware protocol and SART DMA filter; used by ANS, DCP, ACIO and SMC.  No probe/MMIO/IRQ/protocol path has run; SART/mailbox attach call the PMGR power helper (unexecuted); `rtkit-helper` and non-SMC consumers not ported |
+| `apple_mailbox`, `apple_rtkit`, `apple_sart` | native out-of-tree modules (`drivers/soc/`, MIT option of Asahi code); **Compiles; Tested in VM (module load/unload only)** | PMGR module (`apple_sart`/`apple_mailbox` attach call `apple_pmgr_power_on_consumer()`, unexecuted in VM); consumer `shmem_setup`; SMC core is the first RTKit consumer | Coprocessor mailbox, RTKit firmware protocol and SART DMA filter; used by ANS, DCP, ACIO and SMC.  No probe/MMIO/IRQ/protocol path has run; SART/mailbox attach call the PMGR power helper (unexecuted); `rtkit-helper` not ported; ANS2 foundation supplies ops/shmem callbacks without an RTKit instance, DCP/ACIO consumers not ported |
 | `apple_dart` | native out-of-tree module (`drivers/soc/apple_dart/`, independent BSD-2-Clause reimplementation; GPL-2.0-only Asahi source used only as register reference); **Compiles; Tested in VM (module load/unload only)** | PMGR module (attach calls `apple_pmgr_power_on_consumer()`, unexecuted in VM); no iommu/busdma integration yet | Bypass/disable foundation, parameter/lock detection, unlocked reset, shared fault IRQ logging, exported bypass/disable API and sysctls; no page tables; no DART/PMGR node in VM so probe/MMIO/PMGR/reset/IRQ/bypass paths are unexercised; static DTB audit (T26) covers 14 enabled `/soc` simple-bus DARTs and notes 2 nested ACIO DARTs unreachable by simplebus; not hardware-tested |
-| `apple_ans` (storage) | planned native | rtkit, sart, dart, pmgr, NVMe core | ANS2 platform controller; NVMe admin/IO queues, NVMMU/TCB |
+| `apple_ans` (storage) | native out-of-tree module (`drivers/storage/apple_ans/`, independent BSD-2-Clause reimplementation; GPL-2.0 Asahi `apple.c` and GPL-2.0+ U-Boot `nvme_apple.c` used only as register/protocol facts, no code copied); **Compiles; Tested in VM (module load/unload only)** | `apple_pmgr`, `apple_sart`, `apple_mailbox`, `apple_rtkit` (`MODULE_DEPEND`; provider attach order required, no deferred probe); no DART dependency (ANS2 uses SART) | Initial foundation only: conservative attach powers PMGR domains (`ans2`/`apcie_st`), maps `nvme`/`ans` windows, allocates IRQ resource without handler, resolves SART/mailbox/PMGR reset (reset never asserted), exposes read-only sysctls (`nvme_base`, `nvme_size`, `ans_base`, `ans_size`, `irq`, `boot_status`, `coproc_ctrl`, `nvme_cap`), and provides RTKit `shmem_setup`/`shmem_destroy` callbacks via coherent single-segment busdma + SART allow-list. No `apple_rtkit_init`/boot/wake/shutdown, no register writes, no queue/NVMMU/TCB programming, no interrupt handler, no namespace/disk attachment; static DT audit T32 (`make check-ans`, `tests/logs/ans-dtb-audit-2027-01-01.log`) and VM compile/load/unload T33 (`tests/logs/drivers-vm-build-ans-2027-01-01.log`) only; no hardware path executed; not hardware-tested |
 | `apple_pcie` | planned native | pmgr, pinctrl, phy, AIC, MSI | ECAM-compatible host bridge after init; creates PCI domain |
 | `apple_dwc3` + `apple_atcphy` | planned native | dwc3, pmgr, pinctrl, AIC | USB3 on Type-C ports; ATC combo PHY |
 | `apple_spi` + `spi_hid` | planned native | spibus/hidbus, pmgr | Internal keyboard & trackpad |
@@ -334,6 +336,10 @@ until upstreamed.
 * Files licensed `GPL-2.0` only are either ported as clearly separated
   GPL-2.0 kernel modules with full source + attribution, or reimplemented
   natively from documented hardware behaviour. No license text is changed.
+  `drivers/storage/apple_ans/` follows the second path: independent
+  BSD-2-Clause code written from documented register/protocol facts; the
+  GPL-2.0-only Asahi `drivers/nvme/host/apple.c` (and GPL-2.0+ U-Boot
+  `nvme_apple.c`) were consulted for facts only, with no code copied.
 
 ---
 

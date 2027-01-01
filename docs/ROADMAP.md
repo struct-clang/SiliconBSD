@@ -86,9 +86,17 @@ docs + infrastructure.
     module load/unload only**; no RTKit node exists in QEMU, so protocol,
     shmem/buffer requests and crash handling are unexercised; RTKit is a
     library with no own PMGR handling (consumers must power their domains);
-    `rtkit-helper` and ANS2/DCP/ACIO consumers not ported (SMC core below is
-    the first consumer); not hardware-tested.
-  * [ ] Wire SART region allocation into a consumer (ANS2) and validate on
+    `rtkit-helper` not ported; SMC core below is the first consumer, and the
+    ANS2 foundation supplies ops/shmem callbacks without creating an RTKit
+    instance; DCP/ACIO consumers do not exist; not hardware-tested.
+  * [x] Wire SART region allocation into the ANS2 foundation's RTKit
+    `shmem_setup`/`shmem_destroy` callbacks (`drivers/storage/apple_ans/`)
+    using coherent single-segment busdma memory and
+    `apple_sart_add_allowed_region()`/`apple_sart_remove_allowed_region()`.
+    **Unexecuted**: no RTKit instance is created yet and QEMU `virt` has no
+    ANS2/SART node; compile + module load/unload only (T33,
+    `tests/logs/drivers-vm-build-ans-2027-01-01.log`).
+  * [ ] Validate SART region allocation with a live ANS2/RTKit boot path on
     physical hardware.
 - [~] Native PMGR power-domain driver (needed by PCIe/USB/DCP/ANS).
   * [x] PMGR pwrstate/reset module ported to FreeBSD
@@ -107,8 +115,13 @@ docs + infrastructure.
     `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`). **Unexecuted**
     in VM (no SART/mailbox/PMGR nodes); no power-off on detach; not
     hardware-tested.
-  * [ ] Wire remaining PMGR helpers into RTKit consumers (ANS2/DCP/ACIO) and
-    future PCIe/USB/DCP/ANS consumers; validate on physical hardware.
+  * [~] Wire remaining PMGR helpers into RTKit consumers (ANS2/DCP/ACIO) and
+    future PCIe/USB/DCP/ANS consumers; validate on physical hardware.  The
+    ANS2 foundation (`drivers/storage/apple_ans/`) calls
+    `apple_pmgr_power_on_consumer()` for its `ans`/`apcie0` domains and
+    acquires its PMGR reset handle at attach (never asserted/deasserted);
+    unexecuted in VM and not hardware-tested.  DCP/ACIO consumers not
+    started.
   * Not ported: `apple-pmgr-misc.c` (only t6000/t6020 compatibles, not M1)
     and cpufreq/cpuidle.
 - [~] Native DART driver (bypass first, then page tables).
@@ -135,11 +148,35 @@ docs + infrastructure.
     `cio@.../iommu@a80000` DART nodes become devices; not done.
   * [ ] DART page-table translation (T8020/T6000/T8110 formats, locked DART
     handoff, TLB management), busdma/IOMMU integration and per-consumer
-    stream binding (ANS2, DCP, DWC3/PCIe); validate on hardware.
+    stream binding (DCP, DWC3/PCIe; ANS2 uses SART, not DART, on T8103);
+    validate on hardware.
   * [ ] Wire DART bypass into a first consumer (after PMGR/PMGR-domain and
     SART/mailbox bring-up); not done.
 - [ ] Native Apple PCIe host driver (`apple,pcie`) exposing ECAM + MSI.
-- [ ] Native ANS2 storage driver (`apple,t8103-nvme-ans2`) read path in isolated VM test, then hardware read-only.
+- [~] Native ANS2 storage driver (`apple,t8103-nvme-ans2`) read path in isolated VM test, then hardware read-only.
+  * [x] Host-side static DTB audit `make check-ans` (`scripts/audit_ans_dtb.py`,
+    T32, `tests/logs/ans-dtb-audit-2027-01-01.log`): one enabled
+    `/soc/nvme@27bcc0000` node with `nvme`/`ans` windows, SART phandle
+    `0xa4` (not DART), mailbox phandle `0xa3`, PMGR domains `ans2`/`apcie_st`
+    and reset phandle `0x79`, DT order and required load order.
+  * [x] Initial `drivers/storage/apple_ans/` foundation (independent
+    BSD-2-Clause implementation from hardware/register/NVMe facts; no GPL
+    code copied): conservative attach (PMGR power-on, `nvme`/`ans` mapping,
+    IRQ resource allocation without handler, SART/mailbox/PMGR-reset
+    resolution), read-only sysctls, RTKit `shmem_setup`/`shmem_destroy`
+    callbacks via coherent busdma + SART allow-list.  No
+    `apple_rtkit_init`/boot/wake/shutdown, no reset assert/deassert, no
+    register writes, no queue/NVMMU/TCB programming, no interrupt handler or
+    disk/namespace attachment.  Builds and loads/unloads in QEMU `virt`
+    (T33, `tests/logs/drivers-vm-build-ans-2027-01-01.log`); no hardware
+    path executed; not hardware-tested.
+  * [ ] TCB/queue descriptor unit harness with fake registers in VM.
+  * [ ] Explicit RTKit boot/reset path (clean shutdown before reset, PMGR
+    reset assert/reinit/deassert, coprocessor RUN, boot-status poll),
+    opt-in until validated.
+  * [ ] Admin/IO queues, NVMMU TCB, interrupt handling, read-only
+    identify/namespace probe; then disk attachment and writable root.
+  * [ ] Validate read-only storage path on physical M1 with user approval.
 - [ ] Native DWC3 glue (`apple,t8103-dwc3`) + ATC PHY for USB3 on Type-C ports; external USB keyboard/storage.
 - [~] Native SMC driver (`apple,smc`): core key protocol and read-only hwmon
   cell done; other cells remain.

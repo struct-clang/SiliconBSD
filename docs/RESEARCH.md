@@ -434,12 +434,17 @@ Open technical questions:
 
 1. Actual M1 hardware has **not** been tested by this project. All VM results
    are virtual-machine results only.
-2. DART: no FreeBSD driver; whether bypass mode is sufficient for ANS2, PCIe
-   and USB (DWC3 uses 32-bit or 64-bit DMA limits) is unverified on hardware.
+2. DART: no complete FreeBSD driver yet (bypass-first foundation exists);
+   whether bypass mode is sufficient for PCIe and USB (DWC3 uses 32-bit or
+   64-bit DMA limits) is unverified on hardware.  ANS2 on T8103 is **not** a
+   DART consumer: its DT node references SART (`apple,sart`), not DART.
 3. ANS2 storage: needs a native FreeBSD driver (platform device, RTKit, SART,
-   NVMMU, TCB/DMA descriptors). Register-level details are in
-   `drivers/nvme/host/apple.c`; the FreeBSD NVMe core's admin/IO queue model
-   is reusable but the Apple driver is not a PCI NVMe controller.
+   NVMMU, TCB/DMA descriptors).  An initial `apple_ans` foundation now
+   exists (`drivers/storage/apple_ans/`, conservative attach + RTKit shmem
+   callbacks + read-only sysctls, compile/VM load only; no RTKit boot/reset
+   or queue path).  Register-level facts are in `drivers/nvme/host/apple.c`;
+   the FreeBSD NVMe core's admin/IO queue model is reusable but the Apple
+   driver is not a PCI NVMe controller.
 4. PCIe: Apple host bridge init sequence (PHY, clocks, power, MSI) needs a
    FreeBSD native driver; generic ECAM alone is insufficient. Check whether
    MSI support requires FDT `msi-parent`/ITS equivalent or Apple-specific
@@ -476,7 +481,8 @@ Open technical questions:
 12. U-Boot Asahi branch is from 2024-04; check whether a newer branch
     (`asahi-next`, `asahi-releng`) is the current recommendation for M1.
 13. Physical console/root constraints for a first M1 boot: FreeBSD 15.2 has
-    no Apple ANS2 storage (or Apple PCIe/DWC3/USB) driver, so even if the
+    no functional Apple ANS2 storage driver (the out-of-tree `apple_ans`
+    foundation does not attach disks) and no Apple PCIe/DWC3/USB driver, so even if the
     kernel loads from an ESP it cannot mount a root filesystem (expected
     `mountroot` panic). A standalone m1n1/U-Boot boot has no host-side serial
     port; m1n1 proxy provides a USB virtual UART, while the display path is

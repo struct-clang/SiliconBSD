@@ -1,15 +1,19 @@
-# drivers/ — SiliconBSD-native Apple Silicon drivers (planned)
+# drivers/ — SiliconBSD-native Apple Silicon drivers
 
-Nothing is implemented here yet. Planned layout by class:
+Native FreeBSD kernel modules for Apple Silicon, built out-of-tree against
+the FreeBSD 15.2 source tree by `scripts/build_drivers_vm.py`
+(`make vm-drivers`). The top-level `drivers/Makefile` builds `soc/` and
+`storage/`. None of these modules are linked into `GENERIC` yet, and all
+testing so far is compile + `kldload`/`kldunload` in QEMU `virt` (no Apple
+hardware path has executed).
 
-| Directory | Target drivers | Milestone |
+| Directory | Contents | Status |
 |---|---|---|
-| `power/` | PMGR power domains, SMC, SPMI/PMIC, cpufreq | 3 |
-| `storage/` | Apple ANS2 NVMe platform controller | 3 |
-| `usb/` | DWC3 Apple glue + ATC combo PHY | 3 |
-| `thunderbolt/` | USB4/Thunderbolt NHI + ACIO (blocked: no FreeBSD USB4 subsystem) | 5 |
-| `display/` | DCP framebuffer / simple-framebuffer handoff | 4 |
-| `input/` | Apple SPI controller, SPI-HID keyboard/trackpad bridge | 4 |
-| `gpu/` | AGX GPU (future; see `docs/GPU_ROADMAP.md`) | future |
+| `soc/` | Shared SoC cores: `apple_pmgr`, `apple_sart`, `apple_mailbox`, `apple_rtkit`, `apple_dart`, `apple_smc`, `apple_smc_hwmon` | Compiles; Tested in VM (module load/unload only) |
+| `storage/` | Apple ANS2 NVMe platform controller: `apple_ans` initial foundation (conservative attach, read-only diagnostics, RTKit `shmem_setup`/`shmem_destroy` callbacks; no RTKit boot, reset or queue programming yet) | Compiles; Tested in VM (module load/unload only) |
 
-Per-driver audit, licensing and approach: `docs/DRIVER_AUDIT.md`.
+Planned classes not implemented yet: `power/`, `usb/`, `thunderbolt/`,
+`display/`, `input/`, `gpu/`.
+
+See `docs/DRIVER_AUDIT.md` for per-subsystem auditing and licensing, and
+`drivers/soc/README.md` / `drivers/storage/README.md` for module details.

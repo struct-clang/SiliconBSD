@@ -5,6 +5,10 @@ are built out-of-tree against the FreeBSD 15.2 source tree with
 `scripts/build_drivers_vm.py` (`make vm-drivers`) and remain separate from
 the stock FreeBSD `GENERIC` kernel until they are tested on hardware.
 
+The sibling `drivers/storage/` directory contains the `apple_ans` ANS2
+consumer that uses SART, mailbox, RTKit shmem and PMGR helpers (its README
+is `drivers/storage/README.md`).
+
 Layout:
 
 ```
@@ -44,6 +48,11 @@ API: `apple_sart.h` (`apple_sart_add_allowed_region`,
 `apple_sart_remove_allowed_region`, `apple_sart_from_phandle`).
 Consumers resolve the `apple,sart = <&sart>` phandle with
 `apple_sart_from_phandle()` and must depend on the `apple_sart` module.
+The initial ANS2 foundation (`drivers/storage/apple_ans/`) resolves the
+`apple,sart` phandle and wires `apple_sart_add_allowed_region()` /
+`apple_sart_remove_allowed_region()` into its RTKit shared-memory
+callbacks; those callbacks have not executed because no RTKit instance is
+created in QEMU `virt` or on hardware yet.
 
 ## `apple_mailbox`
 
@@ -126,9 +135,11 @@ FreeBSD port adaptations and caveats:
   coprocessor's domains (e.g. with `apple_pmgr_power_on_consumer()`) before
   `apple_rtkit_init()`/`wake()`.  (`apple_mailbox` attach only powers domains
   declared on the mailbox node itself.)
-* `rtkit-helper` (SRAM/DMA `apple,rtk-helper-asc4`) and consumers ANS2, DCP
-  and ACIO are **not** ported yet; the SMC core driver (`apple_smc`) is the
-  first consumer wired to this core.
+* `rtkit-helper` (SRAM/DMA `apple,rtk-helper-asc4`) is **not** ported.
+  The SMC core driver (`apple_smc`) is the first consumer wired to this
+  core; the ANS2 foundation in `drivers/storage/apple_ans/` provides the
+  RTKit ops (`shmem_setup`/`shmem_destroy`) but does not call
+  `apple_rtkit_init()`/`boot()` yet.  DCP and ACIO consumers do not exist.
 * Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T22, log
   `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).  There is no RTKit
   mailbox node in QEMU `virt`, so management messages, completions,
@@ -200,29 +211,38 @@ FreeBSD port adaptations and caveats:
   during attach and declare `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`;
   `apple_rtkit` is a library with no device attach and relies on its consumers
   (`apple_smc` is the first; it calls `apple_pmgr_power_on_consumer()` but its
-  DT node has no `power-domains`, so that call is a no-op there).  No
-  PCIe/USB/DCP/ANS consumer exists yet.  The SART/mailbox attach-time
-  power-on calls have **not executed** because those DT nodes are absent in
-  QEMU `virt`, and domains are not powered off on detach (no refcounting).
+  DT node has no `power-domains`, so that call is a no-op there).  The ANS2
+  foundation in `drivers/storage/apple_ans/` is also a PMGR consumer: it
+  powers its `ans`/`apcie0` domains and acquires its PMGR reset handle at
+  attach (reset never asserted; domains not powered off on detach), and has
+  a `MODULE_DEPEND` on `apple_pmgr`.  No PCIe/USB/DCP consumer exists yet.
+  The SART/mailbox/ANS2 attach-time power-on calls have **not executed**
+  because those DT nodes are absent in QEMU `virt`, and domains are not
+  powered off on detach (no refcounting).
   Load order for module testing is `apple_pmgr`, `apple_sart`,
-  `apple_mailbox`, `apple_rtkit`, `apple_dart`, `apple_smc`,
+  `apple_mailbox`, `apple_rtkit`, `apple_ans`, `apple_dart`, `apple_smc`,
   `apple_smc_hwmon`; `MODULE_DEPEND` pulls in `apple_pmgr` for
-  SART/mailbox/DART/SMC (and `apple_mailbox`/`apple_rtkit` for SMC,
-  `apple_smc` for hwmon) even if loaded individually; unload in reverse.
+  SART/mailbox/ANS2/DART/SMC (and `apple_mailbox`/`apple_rtkit` for SMC and
+  ANS2, `apple_sart` for ANS2, `apple_smc` for hwmon) even if loaded
+  individually; unload in reverse.
 * Only compile + `kldload`/`kldunload` are tested in QEMU `virt`
-  (T24/T25/T28/T30/T31, logs
+  (T24/T25/T28/T30/T31/T33, logs
   `tests/logs/drivers-vm-build-pmgr-wiring-2026-12-31.log`,
   `tests/logs/drivers-vm-build-dart-2026-12-31.log`,
   `tests/logs/drivers-vm-build-smc-2026-12-31.log`,
-  `tests/logs/drivers-vm-build-smc-hwmon-2026-12-31.log` and final
-  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`; T23 original
-  PMGR log `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt`
+  `tests/logs/drivers-vm-build-smc-hwmon-2026-12-31.log`, final
+  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log` and the
+  combined `drivers/soc`+`drivers/storage` log
+  `tests/logs/drivers-vm-build-ans-2027-01-01.log`; T23 original PMGR log
+  `tests/logs/drivers-vm-build-pmgr-2026-12-31.log`). QEMU `virt`
   has no
   Apple PMGR `simple-mfd` node, so probe/attach, syscon access, power-state
   transitions, parent recursion and the `hwreset` provider have never
   executed; not hardware-tested.  `make check-dart`
   (`tests/logs/dart-dtb-audit-2026-12-31.log`) is a separate static DTB
   audit (T26), also not driver execution.
+
+See also `drivers/storage/README.md` for the `apple_ans` ANS2 consumer.
 
 
 ## `apple_dart`

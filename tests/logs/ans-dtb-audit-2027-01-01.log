@@ -1,0 +1,28 @@
+# SiliconBSD ANS2 DTB audit
+# generated_utc: 2027-01-01T12:02:17Z
+# command: python3 scripts/audit_ans_dtb.py --dtb build/dt/t8103-j313.dtb
+DTB: build/dt/t8103-j313.dtb
+SHA-256: 75c0fc721e8c987d67edf8176a05e8dceb4e8cc9221125ed9fc5a4ce4b8c525d
+nodes=439 ans2_nodes=1
+  /soc/nvme@27bcc0000: status=(none) compatible=['apple,t8103-nvme-ans2', 'apple,nvme-ans2']
+  parent=/soc simplebus=True
+  reg=[('0x27bcc0000', '0x40000'), ('0x277400000', '0x4000')] reg-names=['nvme', 'ans']
+  nvme_reg=0x27bcc0000+0x40000 ans_reg=0x277400000+0x4000
+  interrupts=[0, 590, 4] interrupt-parent=['0xf'] ncells=3
+  sart=0xa4 /soc/iommu@27bc50000 status=(none) compatible=['apple,t8103-sart'] reg=[('0x27bc50000', '0x10000')] parent=/soc simplebus=True
+  dt_order sart_index=64 ans_index=65
+  mailbox=0xa3 /soc/mbox@277408000 status=(none) compatible=['apple,t8103-asc-mailbox', 'apple,asc-mailbox-v4'] #mbox-cells=0 reg=[('0x277408000', '0x4000')] irq-names=['send-empty', 'send-not-empty', 'recv-empty', 'recv-not-empty'] parent=/soc simplebus=True
+  dt_order mbox_index=63 ans_index=65
+  power-domains=['0x79', '0xa5'] power-domain-names=['ans', 'apcie0']
+  power-domain ans=0x79 -> /soc/power-management@23b700000/power-controller@3f0 status=(none) label=ans2 compatible=['apple,t8103-pmgr-pwrstate', 'apple,pmgr-pwrstate']
+  power-domain apcie0=0xa5 -> /soc/power-management@23b700000/power-controller@418 status=(none) label=apcie_st compatible=['apple,t8103-pmgr-pwrstate', 'apple,pmgr-pwrstate']
+  resets=['0x79']
+  reset=0x79 -> /soc/power-management@23b700000/power-controller@3f0 status=(none) label=ans2 compatible=['apple,t8103-pmgr-pwrstate', 'apple,pmgr-pwrstate'] #reset-cells=0
+ans2_enabled=1 reg_entries=2 reg_names=['nvme', 'ans'] mboxes=1 sart=1 power_domains=2 resets=1
+ASSUMPTIONS:
+  - apple_ans initial attach only powers PMGR domains, maps nvme/ans MMIO, allocates the IRQ resource, resolves the SART phandle, mailbox and reset handle, and implements the RTKit busdma/SART shmem callbacks.
+  - it does NOT call apple_rtkit_init/boot/wake/shutdown, does not assert/deassert the reset, does not write any ANS2/NVMe register and does not program queues or NVMMU/TCB state.
+  - SART (not DART) is the ANS2 DMA allow-list provider; DART is not referenced by this DT node.
+  - required module load order: apple_pmgr, apple_sart, apple_mailbox, apple_rtkit, then apple_ans (mailbox/SART/PMGR providers must attach before the ANS2 consumer; FreeBSD has no deferred probe).
+AUDIT_RESULT=PASS
+NOTE: static DTB check only; no driver, MMIO, PMGR, SART, mailbox, RTKit, IRQ or NVMe queue path was executed.

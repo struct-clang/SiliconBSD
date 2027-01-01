@@ -419,26 +419,28 @@ Homebrew `mtools`. `make native-image` takes a few minutes (two VM boots and
 a ~33 MB guest→host upload). The generated `root.img` hash changes with
 in-image timestamps; the workflow is reproducible, not bit-identical.
 
-### 7.2 Out-of-tree Apple SoC modules (`drivers/soc/`, `make vm-drivers`)
+### 7.2 Out-of-tree Apple modules (`drivers/`, `make vm-drivers`)
 
-Native Apple Silicon kernel modules live under `Project/drivers/soc/` and
-are built out-of-tree against the FreeBSD 15.2 source and `GENERIC` object
-tree already present in `build/vm/siliconbsd-build-15.2.qcow2`:
+Native Apple Silicon kernel modules live under `Project/drivers/`
+(`drivers/soc/` for shared SoC cores and `drivers/storage/` for the ANS2
+storage foundation) and are built out-of-tree against the FreeBSD 15.2
+source and `GENERIC` object tree already present in
+`build/vm/siliconbsd-build-15.2.qcow2`:
 
 ```sh
 cd Project
 caffeinate -dimsu make vm-drivers
 ```
 
-`scripts/build_drivers_vm.py` packs `drivers/soc/` recursively (Makefiles,
+`scripts/build_drivers_vm.py` packs `drivers/` recursively (Makefiles,
 headers, sources) into a tarball, starts a local HTTP server, boots the build
 VM with QEMU `-snapshot` (the disk is never modified), logs in over serial,
 fetches and checksum-verifies the tarball, runs `make SYSDIR=/usr/src/sys
 KERNBUILDDIR=/usr/obj/usr/src/arm64.aarch64/sys/GENERIC` (the top-level
-`drivers/soc/Makefile` recursively builds each module) with the kernel's
-`-Werror` flags, then `kldload`/`kldstat`/`kldunload` each module. Each built
-`.ko` is uploaded to `build/drivers-out/` and the transcript is written to
-`tests/logs/drivers-vm-build-<UTC date>.log`.
+`drivers/Makefile` builds `soc/` and `storage/` recursively) with the
+kernel's `-Werror` flags, then `kldload`/`kldstat`/`kldunload` each module.
+Each built `.ko` is uploaded to `build/drivers-out/` and the transcript is
+written to `tests/logs/drivers-vm-build-<UTC date>.log`.
 
 Current modules:
 
@@ -463,9 +465,10 @@ Current modules:
   `rtkit-crashlog.c` under the MIT option.  `MODULE_DEPEND` makes
   `kldload apple_rtkit` pull in `apple_mailbox`; the test harness loads
   modules in dependency order and unloads them in reverse.  Consumer
-  `shmem_setup` is mandatory (no DMA-coherent fallback); `rtkit-helper` and
-  ANS2/DCP/ACIO consumers are not ported, and the SMC core below is the
-  first RTKit consumer.
+  `shmem_setup` is mandatory (no DMA-coherent fallback); `rtkit-helper` is
+  not ported and DCP/ACIO consumers do not exist yet.  The SMC core below
+  is the first RTKit consumer; the `apple_ans` foundation below supplies
+  `shmem_setup`/`shmem_destroy` callbacks but creates no RTKit instance.
 * `apple_pmgr` (`drivers/soc/apple_pmgr/`): PMGR power-state and reset
   controller for `apple,t8103-pmgr-pwrstate` / `apple,pmgr-pwrstate` nodes
   inside the parent PMGR `simple-mfd`/`syscon` block; ported from Asahi
@@ -513,19 +516,41 @@ Current modules:
   `target` (RPM).  Only `flt ` and `ioft` keys are supported (upstream
   conversions).  Upstream's unsafe `fan_control` write path is not ported;
   no hwmon midlayer (no `sensors(1)` database) and no fan-control attributes.
-* `apple_sart`, `apple_mailbox`, `apple_dart` and `apple_smc` call
-  `apple_pmgr_power_on_consumer(dev)` during attach and declare
+* `apple_ans` (`drivers/storage/apple_ans/`): initial ANS2 NVMe platform
+  controller foundation for `apple,t8103-nvme-ans2` / `apple,nvme-ans2`,
+  an independent BSD-2-Clause implementation written from hardware/register/
+  NVMe facts (the GPL-2.0 Asahi `drivers/nvme/host/apple.c` and GPL-2.0+
+  U-Boot `drivers/nvme/nvme_apple.c` were consulted for facts only; no code
+  copied).  Conservative attach: `apple_pmgr_power_on_consumer()`, maps
+  `nvme`/`ans` windows, allocates IRQ resource 0 without a handler, resolves
+  `apple,sart` (not DART), mailbox (`apple_mbox_get(dev, 0)`) and PMGR reset
+  handle (never asserted/deasserted); read-only sysctls (`nvme_base`,
+  `nvme_size`, `ans_base`, `ans_size`, `irq`, `boot_status`, `coproc_ctrl`,
+  `nvme_cap`); RTKit `shmem_setup`/`shmem_destroy` callbacks using coherent
+  single-segment busdma memory + SART allow-list add/remove.  **No**
+  `apple_rtkit_init`/boot/wake/shutdown, register writes, queue/NVMMU/TCB
+  programming, interrupt handler or namespace/disk attachment.  `make
+  check-ans` is a separate host-side DTB audit (T32,
+  `tests/logs/ans-dtb-audit-2027-01-01.log`).
+* `apple_sart`, `apple_mailbox`, `apple_ans`, `apple_dart` and `apple_smc`
+  call `apple_pmgr_power_on_consumer(dev)` during attach and declare
   `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; `apple_rtkit` is a library and
-  relies on its consumers (the SMC core is the first) to power domains;
-  `apple_smc_hwmon` depends on `apple_smc`.
-  All seven modules have only been compile/load-tested in QEMU `virt`, which
+  relies on its consumers (the SMC core is the first; `apple_ans` supplies
+  ops/shmem callbacks but does not create an RTKit instance yet) to power
+  domains; `apple_ans` also depends on `apple_sart`, `apple_mailbox` and
+  `apple_rtkit`; `apple_smc_hwmon` depends on `apple_smc`.
+  All eight modules have only been compile/load-tested in QEMU `virt`, which
   has no matching FDT nodes: the attach-time PMGR power-on calls,
   probe/attach/MMIO/IRQ/FIFO behavior, RTKit protocol/shmem paths, PMGR
   syscon/power/reset transitions, DART reset/fault/bypass paths, SMC
   probe/RTKit/SRAM/key/sysctl paths, SMC child-device creation/attachment,
-  hwmon sensor registration/sysctl reads/conversions and all hardware
-  behavior remain untested.  Latest transcript:
-  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log` (T31; initial
+  hwmon sensor registration/sysctl reads/conversions, ANS2 attach/window/
+  reset/IRQ/SART/busdma-shmem paths and all hardware behavior remain
+  untested.  Latest transcript:
+  `tests/logs/drivers-vm-build-ans-2027-01-01.log` (T33; all eight modules,
+  source archive SHA-256 `6bca4138…b89b`, `apple_ans.ko` 19,432 bytes
+  SHA-256 `9a9c2572…410e`; previous final SoC log
+  `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`, T31; initial
   T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`; T28 SMC log
   `drivers-vm-build-smc-2026-12-31.log`; DART log
   `drivers-vm-build-dart-2026-12-31.log`, T25; earlier wiring log
@@ -538,7 +563,10 @@ hardware they would match real nodes and run all the unvalidated attach/MMIO
 paths (and `apple_dart` would reset unlocked DARTs and block their DMA until
 bypass/translation is programmed; `apple_smc` would initialize the SMC and
 enable notifications, and `apple_smc_hwmon` would register sensor sysctls
-that read SMC keys).  Do not install or load these modules on Apple
+that read SMC keys; `apple_ans` would power on the `ans`/`apcie0` PMGR
+domains, map the ANS2 windows and resolve SART/mailbox/reset — its register
+accesses are read-only but attach still mutates power state and no ANS2
+behavior is validated).  Do not install or load these modules on Apple
 hardware without an approved test plan (`docs/RECOVERY.md`,
 `docs/TESTING.md` §6).
 

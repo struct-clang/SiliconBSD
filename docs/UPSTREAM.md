@@ -1,6 +1,6 @@
 # SiliconBSD — Upstream Revisions and Licensing
 
-Last reviewed: 2026-12-31. All revisions below were fetched and inspected
+Last reviewed: 2027-01-01. All revisions below were fetched and inspected
 directly (git checkouts in `Project/third_party/` are git-ignored;
 `scripts/fetch-upstream.sh` re-creates them at the same commits).
 
@@ -69,6 +69,12 @@ ported. `drivers/iommu/apple-dart.c` is `GPL-2.0-only`; SiliconBSD's
 `drivers/soc/apple_dart/` is an independent BSD-2-Clause reimplementation
 written from the register interface (no code copied; the Asahi file is only
 a hardware/behaviour reference), and is currently bypass/disable-only.
+`drivers/nvme/host/apple.c` is `GPL-2.0` and U-Boot
+`drivers/nvme/nvme_apple.c` is `GPL-2.0-or-later`; SiliconBSD's
+`drivers/storage/apple_ans/` is an independent BSD-2-Clause implementation
+written from documented register/protocol facts and the NVMe specification
+(no code copied; the GPL sources were only factual references for offsets,
+bits, boot-status values and descriptor layout).
 `drivers/mfd/macsmc.c`, `include/linux/mfd/macsmc.h` and
 `drivers/hwmon/macsmc-hwmon.c` are dual `GPL-2.0-only OR MIT`; SiliconBSD
 reuses them under MIT with the upstream notices retained in

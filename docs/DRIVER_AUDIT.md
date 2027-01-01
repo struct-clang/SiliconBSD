@@ -21,7 +21,7 @@ approach. "Status" uses the project status vocabulary (see README).
 | 5 | Watchdog / reset | `drivers/watchdog/apple_wdt.c` | `sys/arm64/apple/apple_wdog.c` (`apple,wdt`) | Already upstream | In upstream (not hardware-tested) |
 | 6 | GPIO / pinctrl | `drivers/pinctrl/pinctrl-apple-gpio.c` | `sys/arm64/apple/apple_pinctrl.c` (`apple,pinctrl`) | Already upstream (no GPIO IRQs) | In upstream (not hardware-tested) |
 | 7 | DART IOMMU | `drivers/iommu/apple-dart.c` (GPL-2.0-only) | none | Native FreeBSD `apple_dart` module in `drivers/soc/apple_dart/` (independent reimplementation from register interface, no code copied); bypass/disable foundation only, no page tables, no busdma | Compiles; Tested in VM (module load/unload only) |
-| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD driver reusing Asahi register knowledge + FreeBSD NVMe core | Not implemented |
+| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` (GPL-2.0) + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD `apple_ans` initial foundation in `drivers/storage/apple_ans/` (independent BSD-2-Clause reimplementation from hardware behaviour/register facts; no GPL code copied) reusing PMGR/SART/mailbox/RTKit primitives; conservative attach + RTKit shmem callbacks + read-only sysctls, no RTKit boot/reset/queue/disk yet; FreeBSD NVMe core for later queues | Compiles; Tested in VM (module load/unload only, QEMU virt); static `make check-ans` DT audit |
 | 9 | PCIe host bridge | `drivers/pci/controller/pcie-apple.c` | `pci_host_generic_fdt.c` lacks `apple,pcie`; no Apple host driver | Native FreeBSD host driver (ECAM core + Apple init + MSI) | Not implemented |
 | 10 | USB3 / USB-C (DWC3 + ATC PHY) | `usb/dwc3/dwc3-apple.c`, `phy/apple/atc.c`, `dptx.c` | `dwc3.c` core + Rockchip/Allwinner glue; no ATC PHY | Native glue driver + USB PHY/Type-C work | Not implemented |
 | 11 | Thunderbolt / USB4 | `drivers/thunderbolt/apple.c` + Linux Thunderbolt/USB4 core | none | Research only; depends on a USB4 subsystem that does not exist in FreeBSD | Not implemented (blocked on subsystem) |
@@ -33,7 +33,7 @@ approach. "Status" uses the project status vocabulary (see README).
 | 17 | PMGR power states / reset, cpufreq / cpuidle | `pmdomain/apple/pmgr-pwrstate.c` (dual GPL-2.0-only/MIT); `cpufreq/apple-soc-cpufreq.c`; `soc/apple/apple-pmgr-misc.c` (t6000/t6020 only) | none (no PMGR/cpufreq on Apple) | Native `apple_pmgr` pwrstate + `hwreset` module in `drivers/soc/apple_pmgr/` (reused under MIT with attribution); `apple-pmgr-misc.c` not applicable to M1 and not ported; cpufreq/cpuidle not implemented | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 18 | SART DMA address filter | `soc/apple/sart.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_sart` module in `drivers/soc/apple_sart/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 19 | ASC / T8015 / M3 mailbox | `soc/apple/mailbox.c` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_mailbox` module in `drivers/soc/apple_mailbox/` (reused under MIT with attribution); attach calls `apple_pmgr_power_on_consumer()` | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
-| 20 | RTKit coprocessor IPC core | `soc/apple/rtkit.c`, `rtkit-crashlog.c`, `rtkit-helper.c`, `rtkit-internal.h` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_rtkit` module in `drivers/soc/apple_rtkit/` (reused under MIT with attribution); SMC core is the first consumer; `rtkit-helper` and ANS2/DCP/ACIO consumers not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
+| 20 | RTKit coprocessor IPC core | `soc/apple/rtkit.c`, `rtkit-crashlog.c`, `rtkit-helper.c`, `rtkit-internal.h` (GPL-2.0-only OR MIT) | none | Native FreeBSD `apple_rtkit` module in `drivers/soc/apple_rtkit/` (reused under MIT with attribution); SMC core is the first consumer; `rtkit-helper` not ported; ANS2 foundation supplies ops/shmem callbacks but does not create an RTKit instance yet; DCP/ACIO consumers not ported | Compiles; Tested in VM (kldload/kldunload only, QEMU virt, no hardware probe) |
 | 21 | Ethernet (Mac mini/iMac only) | `stmmac` glue | `bge` mentioned in `std.apple` | Not applicable to MacBook Air; out of scope | Not researched |
 | 22 | Wi-Fi (Broadcom) | brcmfmac (upstream) | LinuxKPI `linuxkpi_wlan` exists in base; no arm64 port wiring | Future; LinuxKPI Wi-Fi possible | Not implemented |
 | 23 | Bluetooth | hci_bcm (upstream) | none | Future | Not implemented |
@@ -125,10 +125,11 @@ by this project.
 * **LinuxKPI**: none needed/available for IOMMU; porting is native work.
 * **Strategy**: Start with "bypass" mode for DARTs that allow it (as planned
   in the original FreeBSD `std.apple` commit, D39823), then implement a proper
-  DART driver with page tables for the stream IDs used by ANS2 (NVMMU/SART),
-  DCP, and DWC3. Until then, driver DMA must be physically contiguous or
-  restricted to RAM the DART can access (check whether bypass is enabled by
-  default from iBoot/m1n1 for each DART).
+  DART driver with page tables for the stream IDs used by consumers such as
+  DCP and DWC3.  ANS2 on T8103 uses SART (`apple,sart`), **not** DART: its
+  DT node has no DART reference.  Until then, driver DMA must be physically
+  contiguous or restricted to RAM the DART can access (check whether bypass
+  is enabled by default from iBoot/m1n1 for each DART).
 * **Implemented (first stage)**: `drivers/soc/apple_dart/apple_dart.c/.h` /
   `Makefile` — native FreeBSD module for `apple,t8103-dart`,
   `apple,t8103-usb4-dart`, `apple,t6000-dart`, `apple,t8110-dart`.
@@ -183,8 +184,9 @@ by this project.
   * admin/IO queue doorbells (`0x1004`, `0x100c`),
   * linear SQ registers for T8103 (`0x24908`), NVMMU (`0x28100`),
   * per-command TCBs with NVMMU permission bits and DMA flags,
-  * SART (Apple's DMA remapper) to map buffers, and DART for the controller's
-    own master side.
+  * SART (Apple's DMA address filter) to allow buffers the coprocessor/NVMMU
+    accesses.  The T8103 DT node references `apple,sart = <&sart>` only; it
+    has **no** DART phandle (ANS2 does not use DART on this SoC).
 * **Asahi**: `drivers/nvme/host/apple.c` (1831 lines, `GPL-2.0`) + RTKit/SART
   (`drivers/soc/apple/rtkit.c`, `sart.c`, dual MIT). It implements
   `nvme_ctrl_ops` with its own queue handling; on shutdown it stops the
@@ -198,21 +200,53 @@ by this project.
   `nvme_ctrl_ops`, blk-mq, dma-mapping, and RTKit. Reusing it via LinuxKPI
   would require porting the NVMe core and blk-mq to FreeBSD's LinuxKPI — not
   practical.
-* **Chosen approach**: native FreeBSD driver (`apple_ans` / `ans2`), reusing
-  FreeBSD `nvme(4)`'s admin/IO command structures (`nvme_command`,
-  `nvme_completion`, `nvme_qpair`) and modelling the controller as a
-  platform-attached NVMe controller. Needed pieces: RTKit client, SART
-  mapping, NVMMU/TCB submission path, interrupt handling, shutdown/reset
-  convention, `geom`/CAM integration via `nvme_ns` style disk attachment.
-* **Licensing**: `apple.c` is `GPL-2.0`; options are (a) a GPL-2.0 kernel
-  module port with source published and attribution, or (b) a clean native
-  implementation written from the hardware behaviour documented here and in
-  the Asahi source (facts/register layouts are not copyrightable; code is).
-  Decision deferred until prototyping; document either way.
-* **Testing**: Milestone 1–2: none on hardware. Can partially unit-test TCB
-  and queue logic in a VM harness with fake registers; real validation only
-  on physical M1 with user approval (read-only first).
-* **Status**: Not implemented.
+* **Chosen approach**: native FreeBSD driver (`apple_ans` in
+  `drivers/storage/apple_ans/`) built on the existing PMGR, SART, ASC
+  mailbox and RTKit primitives, with later queue handling modelled on
+  FreeBSD `nvme(4)`'s command/completion structures. Needed pieces after
+  the initial foundation: RTKit boot/reset sequence, NVMMU/TCB submission
+  path, interrupt handling, shutdown convention and namespace/disk
+  attachment.
+* **Licensing decision**: independent BSD-2-Clause FreeBSD implementation
+  written from the hardware behaviour and register/protocol facts documented
+  here, in the NVMe specification and in the GPL-2.0 Asahi `apple.c` /
+  GPL-2.0+ U-Boot `nvme_apple.c` (used only as factual references for
+  offsets, bit positions, boot-status values and descriptor layout; no code
+  copied).  The driver source keeps the BSD-2-Clause SPDX header and states
+  the clean-room basis.
+* **Testing**: Milestone 1–2: none on hardware.  Static DT audit T32
+  (`make check-ans`, `tests/logs/ans-dtb-audit-2027-01-01.log`) validates
+  the ANS2 node, SART/mailbox phandles, PMGR domains and reset reference.
+  T33 (`tests/logs/drivers-vm-build-ans-2027-01-01.log`) compiles and
+  `kldload`/`kldunload`s `apple_ans.ko` in QEMU `virt` only (no ANS2 node,
+  so no probe/attach/MMIO/IRQ/SART/DMA path executed); no Apple hardware was
+  touched.  TCB/queue logic can be unit-tested with fake registers in a VM;
+  real validation requires physical M1 with user approval (read-only first).
+* **Implemented (initial foundation, 2027-01-01)**:
+  `drivers/storage/apple_ans/apple_ans.c`, `apple_ans.h`, `Makefile`.
+  Probes enabled `apple,t8103-nvme-ans2` / `apple,nvme-ans2` simple-bus
+  nodes; powers `power-domains` via `apple_pmgr_power_on_consumer()`; maps
+  the `nvme` (`>= 0x40000`) and `ans` (`>= 0x4000`) `reg-names` windows;
+  allocates IRQ resource 0 without a handler; resolves `apple,sart` through
+  `apple_sart_from_phandle()`, mailbox via `apple_mbox_get(dev, 0)`, and
+  PMGR reset via `hwreset_get_by_ofw_idx(dev, node, 0)` (reset never
+  asserted/deasserted); registers read-only sysctls `nvme_base`, `nvme_size`,
+  `ans_base`, `ans_size`, `irq`, `boot_status`, `coproc_ctrl`, `nvme_cap`;
+  implements RTKit `shmem_setup`/`shmem_destroy` callbacks using coherent
+  single-segment busdma memory plus `apple_sart_add_allowed_region()` /
+  `apple_sart_remove_allowed_region()`.  `MODULE_DEPEND` on
+  `apple_pmgr`, `apple_sart`, `apple_mailbox`, `apple_rtkit`.  **Does not**
+  call `apple_rtkit_init()`/`boot()`/`wake()`/`shutdown()`, does not write
+  any ANS/ASC or NVMe register, does not program queues/NVMMU/TCB and does
+  not attach namespaces/disks.  `apple_ans.h` records T8103 offsets, boot
+  status `0xde71ce55`, admin depth 2, 64 shared tags, 0x4000-byte NVMMU TCB
+  area at 0x80 pitch (128-byte TCB struct, static assert), linear SQ/NVMMU
+  registers and coproc `RUN` bit; U-Boot's shorter TCB uses opposite DMA
+  flag naming, which is documented and not relied upon.
+* **Status**: Compiles; Tested in VM (module load/unload only, QEMU `virt`);
+  static DT audit (`make check-ans`, T32); not hardware-tested and no
+  RTKit/NVMe queue path executed.  Next: TCB/queue unit harness, explicit
+  RTKit boot/reset path, admin/IO queues and read-only identify probe.
 
 ### 2.8 PCIe host bridge
 
@@ -463,7 +497,8 @@ by this project.
   `GPL-2.0-only OR MIT` — dual licensed, can be reused under MIT terms with
   attribution): RTKit is the coprocessor management protocol over ASC
   mailboxes used by ANS2, DCP, ACIO (Thunderbolt), SMC? (SMC has its own
-  mailbox protocol), SEP. SART remaps DMA for ANS2. Native FreeBSD
+  mailbox protocol), SEP. SART is the DMA address allow-list/filter for
+  ANS2 on T8103 (not a remapping IOMMU and not DART). Native FreeBSD
   implementation is a foundational Milestone 3 item.
   * **SART (2026-12-31)**: `drivers/soc/apple_sart/apple_sart.c` +
     `apple_sart.h` — out-of-tree FreeBSD kernel module ported from Asahi
@@ -523,9 +558,12 @@ by this project.
     adaptations: `shmem_setup` is required (no `dma_alloc_coherent`
     fallback), `iomem` is a `bus_space` mapping, errors are positive errno,
     no own PMGR/reset handling (consumers must power the coprocessor domains
-    before init/wake), and `rtkit-helper` + consumers ANS2, DCP and ACIO are
-    not ported; the SMC core (`apple_smc`, above) is the first RTKit
-    consumer. Built in the FreeBSD 15.2 VM and
+    before init/wake).  `rtkit-helper` is not ported; the SMC core
+    (`apple_smc`, above) is the first RTKit consumer, while the ANS2
+    foundation (`drivers/storage/apple_ans/`) supplies
+    `shmem_setup`/`shmem_destroy` callbacks but does not create an RTKit
+    instance yet; DCP and ACIO consumers are not ported. Built in the
+    FreeBSD 15.2 VM and
     `kldload`/`kldunload`-tested in dependency order after `apple_mailbox`
     in QEMU `virt` (T22, `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`;
     T24 combined load order).
@@ -534,11 +572,12 @@ by this project.
     buffer requests, endpoints, syslog/crashlog and crash paths have never
     executed; no hardware testing.
 * **Status**: SART, mailbox, RTKit core, PMGR pwrstate, DART bypass
-  foundation, SMC core and SMC hwmon child cell modules compile + load in
-  VM (no hardware test; PMGR/RTKit/DART/SMC/sensor semantics unexercised);
-  SMC RTC/reboot/GPIO cells, fan control, atomic mode and consumer
-  notification API, SPMI, DART page tables/busdma integration,
-  cpufreq/cpuidle, `rtkit-helper` and other consumers not implemented.
+  foundation, SMC core, SMC hwmon child cell and the ANS2 initial foundation
+  compile + load in VM (no hardware test; PMGR/RTKit/DART/SMC/sensor/ANS2
+  semantics unexercised); SMC RTC/reboot/GPIO cells, fan control, atomic
+  mode and consumer notification API, SPMI, DART page tables/busdma
+  integration, cpufreq/cpuidle, `rtkit-helper`, ANS2 RTKit boot/reset and
+  NVMe queues/disk attachment, and other consumers not implemented.
 
 ### 2.14 Networking
 
