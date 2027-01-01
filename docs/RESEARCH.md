@@ -444,8 +444,10 @@ Open technical questions:
    callbacks + read-only sysctls + pure boot/TCB/queue/NVMe admin+identify
    helpers unit-tested with fake registers and a fake admin-controller model
    in VM, compile/VM load only; opt-in RTKit boot/reset path implemented
-   behind `dev.apple_ans.<unit>.boot=1` but never run; no hardware queue
-   path).  Register-level facts are in
+   behind `dev.apple_ans.<unit>.boot=1` and opt-in admin queue/controller
+   init + read-only Identify Controller/Namespace probe behind
+   `dev.apple_ans.<unit>.probe=1`, both never run; no interrupt handler, IO
+   queue or disk path).  Register-level facts are in
    `drivers/nvme/host/apple.c`;
    the FreeBSD NVMe core's admin/IO queue model is reusable but the Apple
    driver is not a PCI NVMe controller.
@@ -486,8 +488,9 @@ Open technical questions:
     (`asahi-next`, `asahi-releng`) is the current recommendation for M1.
 13. Physical console/root constraints for a first M1 boot: FreeBSD 15.2 has
     no functional Apple ANS2 storage driver (the out-of-tree `apple_ans`
-    foundation has an unvalidated opt-in RTKit boot/reset path but does not
-    program queues or attach disks) and no Apple PCIe/DWC3/USB driver, so even if the
+    foundation has unvalidated opt-in RTKit boot/reset and read-only
+    admin/identify probe paths but no IO queue or disk attachment) and no
+    Apple PCIe/DWC3/USB driver, so even if the
     kernel loads from an ESP it cannot mount a root filesystem (expected
     `mountroot` panic). A standalone m1n1/U-Boot boot has no host-side serial
     port; m1n1 proxy provides a USB virtual UART, while the display path is

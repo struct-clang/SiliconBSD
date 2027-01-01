@@ -598,7 +598,7 @@ test_sqe_and_identify_helpers(void)
 	struct apple_ans_sqe s;
 	struct apple_ans_identify_ns idn;
 	uint64_t prp1, prp2, bytes;
-	uint32_t lba;
+	uint32_t lba, nsids[4];
 	uint8_t raw[20];
 	char buf[16];
 
@@ -817,6 +817,28 @@ test_sqe_and_identify_helpers(void)
 	    "reject NULL LBA out");
 	CHECK(apple_ans_ns_capacity_bytes(&idn, NULL) == -1,
 	    "reject NULL capacity out");
+
+	nsids[0] = 0;
+	nsids[1] = 0;
+	nsids[2] = 3;
+	nsids[3] = 7;
+	CHECK(apple_ans_active_ns_first(nsids, 4) == 3,
+	    "first active namespace id");
+	nsids[0] = 1;
+	nsids[1] = 2;
+	CHECK(apple_ans_active_ns_first(nsids, 4) == 1,
+	    "first active namespace id wins");
+	nsids[0] = 0;
+	nsids[1] = 0;
+	nsids[2] = 0;
+	nsids[3] = 0;
+	CHECK(apple_ans_active_ns_first(nsids, 4) == 0,
+	    "empty active namespace list");
+	nsids[0] = 2;
+	CHECK(apple_ans_active_ns_first(nsids, 0) == 0,
+	    "zero-length active namespace list");
+	CHECK(apple_ans_active_ns_first(NULL, 4) == 0,
+	    "NULL active namespace list");
 }
 
 /*

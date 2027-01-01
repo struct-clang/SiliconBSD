@@ -518,7 +518,8 @@ Current modules:
   conversions).  Upstream's unsafe `fan_control` write path is not ported;
   no hwmon midlayer (no `sensors(1)` database) and no fan-control attributes.
 * `apple_ans` (`drivers/storage/apple_ans/`): ANS2 NVMe platform
-  controller foundation with an explicit opt-in RTKit boot/reset path for
+  controller foundation with explicit opt-in RTKit boot/reset and
+  read-only admin/identify probe paths for
   `apple,t8103-nvme-ans2` / `apple,nvme-ans2`, an independent BSD-2-Clause
   implementation written from hardware/register/NVMe facts (the GPL-2.0
   Asahi `drivers/nvme/host/apple.c` and GPL-2.0+ U-Boot
@@ -527,8 +528,11 @@ Current modules:
   `nvme`/`ans` windows, allocates IRQ resource 0 without a handler, resolves
   `apple,sart` (not DART), mailbox (`apple_mbox_get(dev, 0)`) and PMGR reset
   handle; diagnostic sysctls (`nvme_base`, `nvme_size`, `ans_base`,
-  `ans_size`, `irq`, `boot_status`, `coproc_ctrl`, `nvme_cap`,
-  `boot_result`, `last_boot_status`, `boot`); RTKit
+  `ans_size`, `irq`, `boot_status`, `coproc_ctrl`, `nvme_cap`, `nvme_cc`,
+  `nvme_csts`, `boot_result`, `last_boot_status`, `probe_result`,
+  `last_cqe_status`, `ctrl_cap`, `ctrl_vid`, `ctrl_ssvid`, `ctrl_nn`,
+  `ctrl_sqes`, `ctrl_cqes`, `ctrl_serial`, `ctrl_model`, `ctrl_firmware`,
+  `nsid`, `ns_nsze`, `ns_lba_size`, `ns_capacity`, `boot`, `probe`); RTKit
   `shmem_setup`/`shmem_destroy` callbacks using coherent single-segment
   busdma memory + SART allow-list add/remove.  **Attach does no RTKit
   init/boot and no register writes.**  Writing 1 to
@@ -539,10 +543,26 @@ Current modules:
   without reset if CPU `RUN` is already set), polling boot status
   `0xde71ce55` every 1 ms up to 1000 ms; values other than 1 are rejected;
   detach shuts down/clears `RUN`/frees an RTKit instance created by this
-  path.  **No** automatic RTKit boot/reset at attach, no queue/NVMMU/TCB
-  programming, no interrupt handler, no namespace/disk attachment or
-  shutdown handler.  `make check-ans` is a separate host-side DTB audit
-  (T32, `tests/logs/ans-dtb-audit-2027-01-01.log`).
+  path.  Writing 1 to `dev.apple_ans.<unit>.probe` (after `boot=1`;
+  requires running non-crashed RTKit and boot status `0xde71ce55`, refuses
+  an enabled controller, checks CAP MPSMIN=0/depth) allocates coherent
+  page-aligned busdma admin SQ depth 2, admin CQ depth 2, `0x2000` TCB
+  array and 4096-byte identify buffers registered in SART, programs
+  `UNKNOWN_CTRL` clear `PRP_NULL_CHECK`, `MODESEL=0`, `LINEAR_SQ_CTRL=1`,
+  `MAX_PEND_CMDS_CTRL=64|64<<16`, `NVMMU_NUM_TCBS=63`,
+  `AQA=0x00010001`, ASQ/ACQ and NVMMU ASQ TCB bases, `CC=EN|IOSQES=6|
+  IOCQES=4|MPS=0`, waits `CSTS.RDY` (fatal check, 5 s), submits read-only
+  Identify Controller (CNS=1), Active Namespace List (CNS=2) and Identify
+  Namespace (CNS=0, first active id) via the pure helpers with tag 0, DMA
+  sync, `LINEAR_ASQ_DB` doorbell, polled CQ (100 us/5 s),
+  `NVMMU_TCB_INVAL`/`TCB_STAT` invalidation, `ACQ_DB`, CID/status checks
+  and parsing into the read-only ident sysctls; failure/boot/detach disable
+  the controller and remove/free SART+DMA buffers.  **No** automatic RTKit
+  boot/reset at attach, **no** register writes at attach, no interrupt
+  handler, no IO queue/read-write command, no namespace/disk attachment or
+  shutdown handler.  All opt-in RTKit/reset/boot and probe paths are
+  unexecuted in VM and on hardware.  `make check-ans` is a separate
+  host-side DTB audit (T32, `tests/logs/ans-dtb-audit-2027-01-01.log`).
 * `apple_sart`, `apple_mailbox`, `apple_ans`, `apple_dart` and `apple_smc`
   call `apple_pmgr_power_on_consumer(dev)` during attach and declare
   `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; `apple_rtkit` is a library and
@@ -557,16 +577,20 @@ Current modules:
   syscon/power/reset transitions, DART reset/fault/bypass paths, SMC
   probe/RTKit/SRAM/key/sysctl paths, SMC child-device creation/attachment,
   hwmon sensor registration/sysctl reads/conversions, ANS2 attach/window/
-  reset/IRQ/SART/busdma-shmem paths, the opt-in RTKit/reset/boot path and
-  all hardware behavior remain untested.  Latest transcript:
+  reset/IRQ/SART/busdma-shmem paths, the opt-in RTKit/reset/boot path,
+  the opt-in admin queue/controller init and identify probe (admin DMA/SART
+  buffers, MMIO writes, doorbells, NVMMU invalidation) and all hardware
+  behavior remain untested.  Latest transcript:
   `tests/logs/drivers-vm-build-ans-2027-01-01.log` (T33; all eight modules,
-  source archive SHA-256 `08348169…4494` after adding the pure NVMe
-  admin/identify helpers and fake-controller test, prior `b1977f1b…88e7`;
-  `apple_ans.ko` 24,448 bytes SHA-256 `3523b61d…4e40` unchanged —
-  a separate userland fake-register/controller-model helper unit test
-  (`make vm-ans-unit`, T34, log `tests/logs/ans-desc-unit-2027-01-01.log`,
-  1323 checks) exercises the boot-decision, TCB/queue and NVMe
-  admin/identify helpers; previous final SoC log
+  source archive SHA-256 `3e3f423a…51c0` (final tree after correcting the
+  identify receive buffer to `BUS_DMASYNC_PREREAD`; prior probe archives
+  `d6347dac…f5cd` and `0d56d99e…b64e`, before that `08348169…4494` after
+  pure NVMe helpers and
+  fake-controller test, `b1977f1b…88e7`; `apple_ans.ko` now 32,728 bytes
+  SHA-256 `ebc54ee0…8543` — a separate userland fake-register/
+  controller-model helper unit test (`make vm-ans-unit`, T34, log
+  `tests/logs/ans-desc-unit-2027-01-01.log`, 1328 checks) exercises the
+  boot-decision, TCB/queue and NVMe admin/identify helpers; previous final SoC log
   `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`, T31; initial
   T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`; T28 SMC log
   `drivers-vm-build-smc-2026-12-31.log`; DART log
@@ -584,9 +608,11 @@ that read SMC keys; `apple_ans` would power on the `ans`/`apcie0` PMGR
 domains, map the ANS2 windows and resolve SART/mailbox/reset — attach itself
 performs no register writes, but it still mutates PMGR power state, and the
 explicit `dev.apple_ans.<unit>.boot=1` action would assert/reset the PMGR
-reset, start RTKit and write ANS/NVMe registers; no ANS2 behavior is
-validated).  Do not install or load these modules, and never write the
-`apple_ans` `boot` sysctl on Apple hardware, without an approved test plan
+reset, start RTKit and write ANS/NVMe registers, and
+`dev.apple_ans.<unit>.probe=1` would program the admin queue/controller and
+issue Identify commands; no ANS2 behavior is validated).  Do not install or
+load these modules, and never write the `apple_ans` `boot` or `probe`
+sysctls on Apple hardware, without an approved test plan
 (`docs/RECOVERY.md`, `docs/TESTING.md` §6).
 
 ## 8. Upstream reference checkouts

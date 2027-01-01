@@ -28,8 +28,9 @@ pinned revision in `docs/UPSTREAM.md`.
     `root.img`), hash in `tests/logs/native-bringup-manifest.txt`. It has
     **not been booted in any environment** (the QEMU variant was booted).
 * There is **no functional Apple ANS2 storage driver** in FreeBSD 15.2 (the
-  out-of-tree `apple_ans` foundation has an unvalidated opt-in RTKit
-  boot/reset path but does not program queues or attach namespaces/disks)
+  out-of-tree `apple_ans` foundation has unvalidated opt-in RTKit boot/reset
+  and read-only admin/identify probe paths but no IO queue or namespace/disk
+  attachment)
   and no Apple display, keyboard, trackpad, PCIe or USB3 driver yet. A physical test can
   only target the RAM-root diagnostic image over the existing boot chain,
   and serial console capture is mandatory because the internal display is
@@ -128,7 +129,7 @@ Before any physical action, complete and record all of these:
 | Boot picker shows existing OS but selecting SiliconBSD returns to picker | m1n1 stage-2 / ESP path | Boot macOS, inspect ESP read-only, restore backed-up `m1n1/boot.bin` if changed. |
 | m1n1/U-Boot output visible on serial, then stops before `loader.efi` | U-Boot / EFI / DT flow | Capture serial log, stop; no disk changes needed unless stage-2 was replaced. |
 | FreeBSD loader starts, no kernel console | `hw.fdt.console` path / UART / kernel | Capture serial log; recover by restoring ESP or booting macOS; note that a wrong console path may still be alive on simplefb. |
-| Kernel boots but no ANS2 root | Expected: no functional ANS2 storage driver (`apple_ans` foundation has no queue/disk path; opt-in RTKit boot/reset unexecuted) | Diagnostic RAM-root image only; power off after capture, no install attempted. |
+| Kernel boots but no ANS2 root | Expected: no functional ANS2 storage driver (`apple_ans` foundation has no IO queue/disk path; opt-in RTKit boot/reset and admin/identify probe unexecuted) | Diagnostic RAM-root image only; power off after capture, no install attempted. |
 | Boot loop or no boot picker | System Recovery / boot config | Try power-button Startup Options, double-tap System Recovery, then DFU Revive only after explicit approval; never DFU Restore without separate approval. |
 
 ---

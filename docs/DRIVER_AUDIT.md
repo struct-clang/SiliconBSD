@@ -21,7 +21,7 @@ approach. "Status" uses the project status vocabulary (see README).
 | 5 | Watchdog / reset | `drivers/watchdog/apple_wdt.c` | `sys/arm64/apple/apple_wdog.c` (`apple,wdt`) | Already upstream | In upstream (not hardware-tested) |
 | 6 | GPIO / pinctrl | `drivers/pinctrl/pinctrl-apple-gpio.c` | `sys/arm64/apple/apple_pinctrl.c` (`apple,pinctrl`) | Already upstream (no GPIO IRQs) | In upstream (not hardware-tested) |
 | 7 | DART IOMMU | `drivers/iommu/apple-dart.c` (GPL-2.0-only) | none | Native FreeBSD `apple_dart` module in `drivers/soc/apple_dart/` (independent reimplementation from register interface, no code copied); bypass/disable foundation only, no page tables, no busdma | Compiles; Tested in VM (module load/unload only) |
-| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` (GPL-2.0) + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD `apple_ans` foundation in `drivers/storage/apple_ans/` (independent BSD-2-Clause reimplementation from hardware behaviour/register facts; no GPL code copied) reusing PMGR/SART/mailbox/RTKit primitives; conservative attach + RTKit shmem callbacks + diagnostics + explicit opt-in RTKit boot/reset path (unexecuted); pure boot/TCB/queue/NVMe admin+identify helpers with a fake-controller model test; no driver queue/disk yet; FreeBSD NVMe core for later queues | Compiles; Tested in VM (module load/unload only, QEMU virt); static `make check-ans` DT audit; userland fake-register descriptor/NVMe helper unit test in VM (`make vm-ans-unit`, T34) |
+| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` (GPL-2.0) + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD `apple_ans` foundation in `drivers/storage/apple_ans/` (independent BSD-2-Clause reimplementation from hardware behaviour/register facts; no GPL code copied) reusing PMGR/SART/mailbox/RTKit primitives; conservative attach + RTKit shmem callbacks + diagnostics + explicit opt-in RTKit boot/reset path (unexecuted) + explicit opt-in admin queue/controller init and read-only identify probe using pure helpers (unexecuted on hardware); pure boot/TCB/queue/NVMe admin+identify helpers with a fake-controller model test; no IO queue/disk yet; FreeBSD NVMe core for later queues | Compiles; Tested in VM (module load/unload only, QEMU virt); static `make check-ans` DT audit; userland fake-register descriptor/NVMe helper unit test in VM (`make vm-ans-unit`, T34) |
 | 9 | PCIe host bridge | `drivers/pci/controller/pcie-apple.c` | `pci_host_generic_fdt.c` lacks `apple,pcie`; no Apple host driver | Native FreeBSD host driver (ECAM core + Apple init + MSI) | Not implemented |
 | 10 | USB3 / USB-C (DWC3 + ATC PHY) | `usb/dwc3/dwc3-apple.c`, `phy/apple/atc.c`, `dptx.c` | `dwc3.c` core + Rockchip/Allwinner glue; no ATC PHY | Native glue driver + USB PHY/Type-C work | Not implemented |
 | 11 | Thunderbolt / USB4 | `drivers/thunderbolt/apple.c` + Linux Thunderbolt/USB4 core | none | Research only; depends on a USB4 subsystem that does not exist in FreeBSD | Not implemented (blocked on subsystem) |
@@ -204,9 +204,11 @@ by this project.
   `drivers/storage/apple_ans/`) built on the existing PMGR, SART, ASC
   mailbox and RTKit primitives, with later queue handling modelled on
   FreeBSD `nvme(4)`'s command/completion structures. The explicit opt-in
-  RTKit boot/reset sequence is implemented in the foundation but unexecuted;
-  remaining pieces: NVMMU/TCB submission path, interrupt handling, shutdown
-  convention and namespace/disk attachment.
+  RTKit boot/reset sequence and an explicit opt-in admin queue/controller
+  init plus read-only Identify Controller/Namespace probe are implemented in
+  the foundation but unexecuted; remaining pieces: IO queue creation and
+  NVMMU/TCB IO submission, interrupt handling, shutdown convention,
+  read/write disk support and namespace/disk attachment.
 * **Licensing decision**: independent BSD-2-Clause FreeBSD implementation
   written from the hardware behaviour and register/protocol facts documented
   here, in the NVMe specification and in the GPL-2.0 Asahi `apple.c` /
@@ -224,13 +226,14 @@ by this project.
   `tests/logs/ans-desc-unit-2027-01-01.log`) compiles and runs a userland
   unit test of the pure boot-decision, TCB/queue and NVMe admin/identify
   helpers against fake NVMe registers, TCB arrays and a fake admin-queue
-  controller model in the FreeBSD build VM (1323 checks: boot status/action
+  controller model in the FreeBSD build VM (1328 checks: boot status/action
   decisions, register setup values, TCB layout/clearing/DMA flags,
   tag/queue isolation, admin depth-2 and IO depth-64 CQ phase wrap, NVMMU
   invalidation, NVMe CC/CAP/CSTS helpers, SQE builders, PRP pairs, identify
-  string/namespace parsing and a simulated controller enable/admin
-  queue/identify/create/delete/error sequence with CQ doorbell and TCB
-  invalidation).  This is a fake-register/controller-model unit test only —
+  string/namespace parsing, active namespace list selection and a simulated
+  controller enable/admin queue/identify/create/delete/error sequence with
+  CQ doorbell and TCB invalidation).  This is a fake-register/controller-model
+  unit test only —
   no Apple MMIO, busdma, SART, IRQ or hardware path executed.  Real
   validation requires physical M1 with user approval (read-only first).
 * **Implemented (foundation + descriptor/boot/NVMe helpers + opt-in
@@ -250,8 +253,9 @@ by this project.
   `apple_sart_remove_allowed_region()`.  `MODULE_DEPEND` on `apple_pmgr`,
   `apple_sart`, `apple_mailbox`, `apple_rtkit`.
   **Attach is still conservative**: no RTKit init, no reset assert/deassert,
-  no register writes, no queue/NVMMU/TCB programming, no interrupt handler,
-  no namespace/disk attachment.  **Explicit opt-in boot/reset**: writing 1
+  no register writes, no queue/NVMMU/TCB programming (that is only behind
+  the opt-in probe described below), no interrupt handler, no namespace/disk
+  attachment.  **Explicit opt-in boot/reset**: writing 1
   to `dev.apple_ans.<unit>.boot` lazily calls `apple_rtkit_init()`,
   rejects a crashed RTKit, cleanly shuts down a running RTKit instance and
   clears coprocessor `RUN` before asserting PMGR reset, calls
@@ -282,18 +286,42 @@ by this project.
   rejected), minimal Identify Controller/Namespace structs with static
   offset asserts, ID string NUL/space trimming, namespace LBA-size and
   capacity parsing, CQE status decode/take, and `apple_ans_queue_submit()`
-  with shared-tag validation (admin 0..1, IO 2..63); queue and NVMe
-  helpers are not wired into any hardware path yet and boot helpers drive
-  only the opt-in path.
+  with shared-tag validation (admin 0..1, IO 2..63) and a helper for the
+  first active namespace id from an Identify CNS=2 list; boot helpers drive
+  the opt-in boot path and queue/NVMe helpers now drive the opt-in probe.
+  **Explicit opt-in admin queue/controller init and read-only identify
+  probe** (2027-01-01, `dev.apple_ans.<unit>.probe`, never triggered by
+  attach): requires running non-crashed RTKit and boot status `0xde71ce55`,
+  refuses an already-enabled controller (`CC.EN`/`CSTS.RDY`), checks CAP
+  `MPSMIN==0`/depth, allocates coherent page-aligned single-segment busdma
+  buffers for admin SQ depth 2, admin CQ depth 2, the `0x2000` TCB array
+  and a 4096-byte identify buffer, registering each in SART; programs
+  `UNKNOWN_CTRL` clear `PRP_NULL_CHECK`, `MODESEL=0`, `LINEAR_SQ_CTRL=1`,
+  `MAX_PEND_CMDS_CTRL=64|64<<16`, `NVMMU_NUM_TCBS=63`, `AQA=0x00010001`,
+  ASQ/ACQ and NVMMU ASQ TCB bases, then `CC=EN|IOSQES=6|IOCQES=4|MPS=0`
+  and waits for `CSTS.RDY` (fatal check, 5 s timeout); submits read-only
+  Identify Controller (CNS=1), Active Namespace List (CNS=2) and Identify
+  Namespace (CNS=0, first active id) via `apple_ans_queue_submit()` with
+  tag 0, SQ/TCB DMA sync and `LINEAR_ASQ_DB` doorbell, polls completions
+  every 100 us for 5 s through `apple_ans_cqe_take()`, invalidates the TCB
+  through `NVMMU_TCB_INVAL`/`NVMMU_TCB_STAT`, rings `ACQ_DB`, validates CID
+  and NVMe status, then parses strings/VID/SSVID/NN/SQES/CQES and namespace
+  NSID/NSZE/LBA size/capacity into read-only sysctls (`nvme_cc`,
+  `nvme_csts`, `probe_result`, `last_cqe_status`, `ctrl_*`, `nsid`,
+  `ns_nsze`, `ns_lba_size`, `ns_capacity`).  On failure or detach the
+  controller is disabled (`CC.EN=0`, wait `CSTS.RDY=0`) and the SART/DMA
+  buffers are removed/freed; the boot/reset path also disables/cleans up
+  before resetting.  Still no interrupt handler, IO queue creation,
+  read/write commands, namespace/disk attachment or shutdown handler.  All
+  probe code paths are **unexecuted** in VM and on hardware.
 * **Status**: Compiles; Tested in VM (module load/unload only, QEMU `virt`);
   static DT audit (`make check-ans`, T32); userland fake-register
   descriptor/NVMe helper and fake-controller unit test in VM
-  (`make vm-ans-unit`, T34, 1323 checks); not hardware-tested; opt-in
-  RTKit boot/reset path and NVMe queue path unexecuted.  Next: validate
-  opt-in RTKit boot/reset on physical M1 with user approval, wire the
-  admin queue/controller init and read-only identify/namespace probe into
-  `apple_ans.c` using the unit-tested helpers, then IO queues, interrupt
-  handling and disk attachment.
+  (`make vm-ans-unit`, T34, 1328 checks); not hardware-tested; opt-in RTKit
+  boot/reset path, admin/identify probe and NVMe controller/queue paths
+  unexecuted.  Next: validate opt-in RTKit boot/reset and read-only
+  admin/identify probe on physical M1 with user approval, then IO queues,
+  interrupt handling and disk attachment.
 
 ### 2.8 PCIe host bridge
 
@@ -625,7 +653,7 @@ by this project.
   PMGR/RTKit/DART/SMC/sensor/ANS2
   semantics unexercised); SMC RTC/reboot/GPIO cells, fan control, atomic
   mode and consumer notification API, SPMI, DART page tables/busdma
-  integration, cpufreq/cpuidle, `rtkit-helper`, ANS2 NVMe queues/disk
+  integration, cpufreq/cpuidle, `rtkit-helper`, ANS2 IO queues/disk
   attachment, and other consumers not implemented.  The ANS2 opt-in RTKit
   boot/reset path is implemented but unexecuted.
 

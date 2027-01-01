@@ -1,19 +1,19 @@
 # SiliconBSD ANS2 descriptor/NVMe helper unit test
-# generated_utc: 2027-01-01T12:42:36Z
-# source_archive_sha256: 58a76d18cb1914fac99f32a0aa55fad64b29c11a593e1129abbcbf7229408596
+# generated_utc: 2027-01-01T12:51:23Z
+# source_archive_sha256: 7ea7c3cbad1b3a3ae4cf85d92c2b69e305946ac5f65daf10d4227b26e15c2474
 # scope: userland unit test with fake NVMe registers in QEMU virt; no Apple hardware I/O, bus_space, busdma, SART or IRQ path
 [vm] FreeBSD freebsd 15.2-RELEASE FreeBSD 15.2-RELEASE GENERIC arm64
 [vm] 15.2-RELEASE
 [clean] root@freebsd:~ # 
 [fetch] root@freebsd:~ # 
-[sha256] 58a76d18cb1914fac99f32a0aa55fad64b29c11a593e1129abbcbf7229408596
-[extract] total 96
-[extract] -rw-r--r--  1 root wheel 18427 Jan  1 12:42 ans-desc-unit.tar.gz
-[extract] -rw-r--r--  1 501  staff 48576 Jan  1 12:42 ans_desc_test.c
-[extract] -rw-r--r--  1 501  staff  7708 Jan  1 12:37 apple_ans.h
-[extract] -rw-r--r--  1 501  staff 19702 Jan  1 12:41 apple_ans_desc.h
+[sha256] 7ea7c3cbad1b3a3ae4cf85d92c2b69e305946ac5f65daf10d4227b26e15c2474
+[extract] total 100
+[extract] -rw-r--r--  1 root wheel 18766 Jan  1 12:51 ans-desc-unit.tar.gz
+[extract] -rw-r--r--  1 501  staff 49187 Jan  1 12:50 ans_desc_test.c
+[extract] -rw-r--r--  1 501  staff  7786 Jan  1 12:48 apple_ans.h
+[extract] -rw-r--r--  1 501  staff 20340 Jan  1 12:50 apple_ans_desc.h
 [compile] COMPILE_RC=0
-[run] ANS_DESC_UNIT_RESULT=PASS checks=1323 failures=0
+[run] ANS_DESC_UNIT_RESULT=PASS checks=1328 failures=0
 [run] UNIT_RC=0
 RESULT: PASS (userland descriptor/NVMe helper unit test with fake registers in QEMU virt; not hardware or driver execution)
 poweroff_clean: True

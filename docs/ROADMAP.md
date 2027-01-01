@@ -168,7 +168,8 @@ docs + infrastructure.
     diagnostic sysctls, RTKit `shmem_setup`/`shmem_destroy` callbacks via
     coherent busdma + SART allow-list.  **Attach performs no RTKit
     init/boot/wake/shutdown, no reset assert/deassert and no register
-    writes**; no queue/NVMMU/TCB programming, no interrupt handler and no
+    writes**; queue/NVMMU/TCB programming exists only behind the opt-in
+    admin/identify probe below; no interrupt handler and no IO queue or
     disk/namespace attachment.  Builds and loads/unloads in QEMU `virt`
     (T33, `tests/logs/drivers-vm-build-ans-2027-01-01.log`); no hardware
     path executed; not hardware-tested.  The opt-in boot/reset path below
@@ -177,19 +178,21 @@ docs + infrastructure.
     (`apple_ans_desc.h`) and userland unit harness with fake NVMe registers
     and a fake admin-queue controller model in the FreeBSD build VM
     (`make vm-ans-unit`, `scripts/ans_desc_test_vm.py`, T34,
-    `tests/logs/ans-desc-unit-2027-01-01.log`): 1323 checks pass for boot
+    `tests/logs/ans-desc-unit-2027-01-01.log`): 1328 checks pass for boot
     status/action decisions, T8103 setup values, TCB layout/clearing/DMA
     flags, per-tag/per-queue isolation, admin 0..1 / IO 2..63 tag ranges,
     64-tag bounds, admin depth-2/IO depth-64 completion phase wrap, NVMMU
     invalidation, NVMe CC/CAP/CSTS helpers, SQE builders, one-/two-page PRP
-    pairs, identify string/namespace parsing, and a simulated controller
-    enable/admin queue/identify/create/delete/error sequence with CQ
-    doorbell and TCB invalidation.  Corrects the TCB geometry to a
+    pairs, identify string/namespace parsing, active namespace list
+    selection, and a simulated controller enable/admin queue/identify/
+    create/delete/error sequence with CQ doorbell and TCB invalidation.
+    Corrects the TCB geometry to a
     per-queue 64-slot `0x2000` array at `0x80` pitch (U-Boot's
     `0x4000`/count-127 discrepancy documented).  **Fake-register/
     controller-model unit test only** — helpers are not wired into attach;
     no Apple MMIO, busdma, SART, IRQ or hardware path executed; not
-    hardware-tested.
+    hardware-tested.  The boot helpers drive the opt-in boot path and the
+    queue/NVMe helpers drive the opt-in admin/identify probe.
   * [x] Explicit opt-in RTKit boot/reset path: write 1 to
     `dev.apple_ans.<unit>.boot` lazily creates RTKit, rejects crashed RTKit,
     cleanly shuts down a running RTKit before reset, asserts PMGR reset,
@@ -200,13 +203,35 @@ docs + infrastructure.
     detach shuts down/clears `RUN`/frees an RTKit instance created by the
     path.  Pure status/action helpers unit-tested in T34.  **Not triggered
     by attach, and not executed in VM or on hardware** (QEMU `virt` has no
-    ANS2); compile + module load/unload T33 only.  No queue/NVMMU/TCB
-    programming, interrupt handler or disk/namespace attachment.
-  * [ ] Admin queue/controller init and read-only identify/namespace probe
-    in `apple_ans.c` (pure NVMe helpers and fake-controller model done in
-    T34; driver path not wired yet), then IO queues, NVMMU TCB submission,
-    interrupt handling, disk attachment and writable root.
-  * [ ] Validate read-only storage path on physical M1 with user approval.
+    ANS2); compile + module load/unload T33 only.  No interrupt handler or
+    IO queue/disk attachment.
+  * [x] Explicit opt-in admin queue/controller init and read-only
+    Identify Controller/Active Namespace List/Identify Namespace probe:
+    write 1 to `dev.apple_ans.<unit>.probe` after `boot=1` (requires
+    running non-crashed RTKit and boot status `0xde71ce55`; refuses an
+    already-enabled controller; checks CAP MPSMIN/depth).  Allocates
+    coherent page-aligned busdma admin SQ (depth 2), admin CQ (depth 2),
+    `0x2000` TCB array and 4096-byte identify buffers, registers/removes
+    them in SART; programs U-Boot/Linux T8103 registers (`UNKNOWN_CTRL`
+    clear `PRP_NULL_CHECK`, `MODESEL=0`, `LINEAR_SQ_CTRL=1`,
+    `MAX_PEND_CMDS=64|64<<16`, `NVMMU_NUM_TCBS=63`, `AQA=0x00010001`,
+    ASQ/ACQ and NVMMU ASQ TCB bases, `CC=EN|IOSQES=6|IOCQES=4|MPS=0`) and
+    polls `CSTS.RDY` (fatal check, 5 s); submits read-only Identify
+    Controller (CNS=1), Active Namespace List (CNS=2) and Namespace
+    (CNS=0, first active id) via the unit-tested helpers with tag 0,
+    DMA sync, `LINEAR_ASQ_DB` doorbell, polled CQ (`apple_ans_cqe_take`,
+    100 us/5 s), `NVMMU_TCB_INVAL`/`TCB_STAT` invalidation, `ACQ_DB`,
+    CID/status checks and identify parsing into read-only sysctls
+    (`nvme_cc`, `nvme_csts`, `probe_result`, `last_cqe_status`, `ctrl_*`,
+    `nsid`, `ns_nsze`, `ns_lba_size`, `ns_capacity`); disables controller
+    and frees SART/DMA buffers on failure, detach and before
+    boot/reset.  **No interrupt handler, IO queue, read/write command or
+    disk attachment; unexecuted in VM and on hardware** (T33 compile/load
+    only, helpers unit-tested in T34).
+  * [ ] Validate the opt-in RTKit boot and read-only admin/identify probe
+    on physical M1 with user approval, then implement IO queue creation,
+    NVMMU TCB IO submission, interrupt handling, disk attachment and
+    writable root.
 - [ ] Native DWC3 glue (`apple,t8103-dwc3`) + ATC PHY for USB3 on Type-C ports; external USB keyboard/storage.
 - [~] Native SMC driver (`apple,smc`): core key protocol and read-only hwmon
   cell done; other cells remain.

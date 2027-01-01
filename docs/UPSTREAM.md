@@ -77,7 +77,8 @@ independent BSD-2-Clause implementation written from documented
 register/protocol facts and the NVMe specification (no code copied; the GPL
 and m1n1 sources were only factual references for offsets, bits,
 boot-status values, TCB layout, descriptor/ring rules, NVMe admin/identify
-command encodings and RTKit boot/reset sequencing).
+command encodings, RTKit boot/reset sequencing and admin queue/identify
+controller probe sequencing).
 `drivers/mfd/macsmc.c`, `include/linux/mfd/macsmc.h` and
 `drivers/hwmon/macsmc-hwmon.c` are dual `GPL-2.0-only OR MIT`; SiliconBSD
 reuses them under MIT with the upstream notices retained in

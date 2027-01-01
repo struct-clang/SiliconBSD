@@ -502,6 +502,25 @@ apple_ans_copy_id_string(char *dst, size_t dstlen, const uint8_t *src,
 }
 
 /*
+ * Return the first active namespace id from an Identify CNS=2 payload
+ * (a zero-terminated little-endian array of 32-bit namespace ids), or 0
+ * if no active namespace is present.
+ */
+static inline uint32_t
+apple_ans_active_ns_first(const uint32_t *nsids, size_t nentries)
+{
+	size_t i;
+
+	if (nsids == NULL)
+		return (0);
+	for (i = 0; i < nentries; i++) {
+		if (nsids[i] != 0)
+			return (nsids[i]);
+	}
+	return (0);
+}
+
+/*
  * Resolve the namespace LBA size from FLBAS/LBAF and validate the format
  * index.  Returns 0 and sets *lba_size (bytes), or -1 on an invalid or
  * unsupported format (LBA data size exponent outside 9..16).
@@ -627,6 +646,12 @@ apple_ans_cqe_take(struct apple_ans_queue_state *q,
 	cqe = &cqes[q->cq_head];
 	if (!apple_ans_cqe_pending(q, cqe->status))
 		return (0);
+	/*
+	 * Order the phase-bit check before reading the remaining completion
+	 * fields, matching the load/load ordering requirement for DMA-written
+	 * completion queues.
+	 */
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
 	if (cid != NULL)
 		*cid = cqe->cid;
 	if (status != NULL)

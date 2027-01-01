@@ -51,9 +51,10 @@ Consumers resolve the `apple,sart = <&sart>` phandle with
 The ANS2 driver (`drivers/storage/apple_ans/`) resolves the
 `apple,sart` phandle and wires `apple_sart_add_allowed_region()` /
 `apple_sart_remove_allowed_region()` into its RTKit shared-memory
-callbacks; those callbacks have not executed because no RTKit instance is
-created at attach and the opt-in `dev.apple_ans.<unit>.boot=1` path has not
-been run in QEMU `virt` or on hardware.
+callbacks and its opt-in admin/identify probe's DMA buffers; neither path
+has executed because no RTKit instance is created at attach, and the
+opt-in `dev.apple_ans.<unit>.boot=1` and `probe=1` paths have not been run
+in QEMU `virt` or on hardware.
 
 ## `apple_mailbox`
 
@@ -142,7 +143,10 @@ FreeBSD port adaptations and caveats:
   ops (`shmem_setup`/`shmem_destroy`) and an **opt-in** boot/reset path
   that calls `apple_rtkit_init()`/`reinit()`/`boot()`/`wake()`/`shutdown()`
   only after an explicit write to `dev.apple_ans.<unit>.boot` (never at
-  attach; unexecuted in VM/hardware).  DCP and ACIO consumers do not exist.
+  attach; unexecuted in VM/hardware), plus an **opt-in** read-only
+  admin/identify probe (`dev.apple_ans.<unit>.probe`) that requires a
+  running non-crashed RTKit instance and boot status OK (unexecuted).
+  DCP and ACIO consumers do not exist.
 * Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T22, log
   `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).  There is no RTKit
   mailbox node in QEMU `virt`, so management messages, completions,
