@@ -76,8 +76,8 @@ fake-register descriptor unit test `tests/unit/ans_desc_test.c`) is an
 independent BSD-2-Clause implementation written from documented
 register/protocol facts and the NVMe specification (no code copied; the GPL
 and m1n1 sources were only factual references for offsets, bits,
-boot-status values, TCB layout, descriptor/ring rules and RTKit boot/reset
-sequencing).
+boot-status values, TCB layout, descriptor/ring rules, NVMe admin/identify
+command encodings and RTKit boot/reset sequencing).
 `drivers/mfd/macsmc.c`, `include/linux/mfd/macsmc.h` and
 `drivers/hwmon/macsmc-hwmon.c` are dual `GPL-2.0-only OR MIT`; SiliconBSD
 reuses them under MIT with the upstream notices retained in

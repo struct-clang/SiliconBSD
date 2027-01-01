@@ -9,14 +9,14 @@ drivers/storage/
 ├── Makefile                  bsd.subdir.mk wrapper (build all storage modules)
 └── apple_ans/                ANS2 NVMe platform controller (apple_ans.ko)
     ├── apple_ans.c           attach, opt-in RTKit boot/reset, shmem callbacks, sysctls
-    ├── apple_ans.h           register offsets, TCB layout and geometry
-    ├── apple_ans_desc.h      pure TCB/queue + boot-decision helpers (unit-testable)
+    ├── apple_ans.h           NVMe/ANS register offsets, TCB layout and geometry
+    ├── apple_ans_desc.h      pure boot/TCB/queue/NVMe command+identify helpers (unit-testable)
     └── Makefile
 ```
 
 | Module | Hardware | Source | Status |
 |---|---|---|---|
-| `apple_ans` | `apple,t8103-nvme-ans2`, `apple,nvme-ans2` Apple ANS2 NVMe platform controller (T8103) | Independent BSD-2-Clause FreeBSD implementation written from documented hardware behaviour and the NVMe specification; GPL-2.0 Asahi `drivers/nvme/host/apple.c` and GPL-2.0+ U-Boot `drivers/nvme/nvme_apple.c` were consulted for register/bit/descriptor facts only (no code copied) | Compiles; Tested in VM (module load/unload only); not hardware-tested |
+| `apple_ans` | `apple,t8103-nvme-ans2`, `apple,nvme-ans2` Apple ANS2 NVMe platform controller (T8103) | Independent BSD-2-Clause FreeBSD implementation written from documented hardware behaviour and the NVMe specification; GPL-2.0 Asahi `drivers/nvme/host/apple.c` and GPL-2.0+ U-Boot `drivers/nvme/nvme_apple.c` were consulted for register/bit/descriptor facts only (no code copied) | Compiles; Tested in VM (module load/unload only; fake-register/controller-model helper unit test); not hardware-tested |
 
 ## `apple_ans` (foundation + opt-in RTKit boot/reset)
 
@@ -107,14 +107,25 @@ queue work and no TCB is programmed on hardware yet.
 `apple_ans_desc.h` contains pure, hardware-independent helpers:
 the explicit RTKit boot/reset decision (`apple_ans_boot_status_ok()`,
 `apple_ans_boot_needs_shutdown()`, `apple_ans_boot_action()` choosing
-reset-with-clean-shutdown versus wake-without-reset) and the planned queue
+reset-with-clean-shutdown versus wake-without-reset); the planned queue
 path (T8103 setup values `LINEAR_SQ_CTRL`, `MAX_PEND_CMDS_CTRL`,
-`NVMMU_NUM_TCBS`, `AQA`; completion-ring phase/head tracking; tag-to-TCB
+`NVMMU_NUM_TCBS`, `AQA`; NVMe `CC`/`CAP`/`CSTS` configuration and
+capability decoding; completion-ring phase/head tracking; tag-to-TCB
 lookup; `apple_ans_tcb_prepare()` with opcode 0, command-id/tag, length,
 PRP1/PRP2 and DMA flags: 0 without PRP1, bit 1 to-device for host writes,
-bit 0 from-device for host reads).  The boot decision helpers are used by
-the opt-in boot path; the queue helpers are **not** wired into any hardware
-path yet.  Both are exercised by the userland unit test below.
+bit 0 from-device for host reads; `apple_ans_queue_submit()` validating
+admin tags 0..1 versus IO tags 2..63 and forcing `cid`/TCB to the tag;
+`apple_ans_cqe_take()` consuming a pending completion and returning the
+new CQ head); and the NVMe admin/identify subset (64-byte SQE and 16-byte
+CQE structs with static offset asserts, `apple_ans_sqe_init_identify()`,
+create/delete IO CQ/SQ builders, TCB length mirroring `cdw12[15:0]`,
+host-write opcode classification, one-/two-page `apple_ans_prp_simple()`
+PRP builder, minimal Identify Controller/Namespace structures with
+offset asserts, `apple_ans_copy_id_string()` NUL/space trimming, namespace
+LBA-size/capacity parsing, and CQE status decoding).  The boot decision
+helpers are used by the opt-in boot path; the queue and NVMe helpers are
+**not** wired into any hardware path yet.  All are exercised by the
+userland unit test below.
 
 ### Prerequisites and load order
 
@@ -143,7 +154,7 @@ still require attached providers.
   `-Werror` flags and `kldload`/`kldunload`s them in dependency order in a
   QEMU `virt` snapshot (T33,
   `tests/logs/drivers-vm-build-ans-2027-01-01.log`).  `apple_ans.ko`
-  (24,432 bytes, SHA-256 `f3d234aa…d2b7`) loads as `simplebus/apple_ans`
+  (24,448 bytes, SHA-256 `3523b61d…4e40`) loads as `simplebus/apple_ans`
   (id=6) and unloads cleanly.  **Compile + module registration/load/unload
   only:** QEMU `virt` has no ANS2/PMGR/SART/mailbox nodes, so probe/attach,
   PMGR power-on, MMIO mapping, IRQ allocation, SART/mailbox/reset lookup,
@@ -152,24 +163,32 @@ still require attached providers.
 * `make vm-ans-unit` (`scripts/ans_desc_test_vm.py`) — compiles
   `apple_ans.h` + `apple_ans_desc.h` + `tests/unit/ans_desc_test.c` in the
   FreeBSD 15.2 build VM and runs the userland unit test against a fake NVMe
-  register block, fake TCB arrays and simulated completion rings (T34,
-  `tests/logs/ans-desc-unit-2027-01-01.log`): 881 checks pass for boot
+  register block, fake TCB arrays, simulated completion rings and a small
+  fake admin-queue controller model (T34,
+  `tests/logs/ans-desc-unit-2027-01-01.log`): 1323 checks pass for boot
   status/action decisions (clean-shutdown-before-reset, reset vs wake),
   register setup values, TCB layout/clearing/DMA flags, per-tag/per-queue
-  isolation, 64-tag bounds, admin depth-2 and IO depth-64 completion phase
-  wrap and NVMMU invalidation.  **Unit test with fake registers only** — no
-  Apple MMIO, `bus_space`, busdma, SART, IRQ or hardware path executed.
+  isolation, admin/IO tag ranges, 64-tag bounds, admin depth-2 and IO
+  depth-64 completion phase wrap, NVMMU invalidation, NVMe CC/CAP/CSTS
+  helpers, SQE builders and PRP pairs, identify string/namespace parsing,
+  and a simulated controller enable/admin-queue sequence (Identify
+  Controller, Identify Namespace, create CQ/SQ, delete SQ/CQ, error
+  completion) with CQ doorbell and TCB invalidation.  **Unit test with
+  fake registers only** — no Apple MMIO, `bus_space`, busdma, SART, IRQ or
+  hardware path executed.
 
 ### Next steps
 
-1. ~~VM unit harness for queue/TCB descriptor construction with a fake
-   register window (L3, no hardware).~~ Done (T34).
+1. ~~VM unit harness for TCB/queue and NVMe admin/identify helper
+   construction with a fake register window and small fake controller
+   model (L3, no hardware).~~ Done (T34).
 2. ~~Explicit RTKit boot/reset path (clean shutdown before reset, PMGR
    reset assert/reinit/deassert, coprocessor `RUN`, boot-status polling),
    behind explicit opt-in.~~ Implemented in code (write 1 to
    `dev.apple_ans.<unit>.boot`); **unexecuted in VM and on hardware**.
 3. Validate the opt-in RTKit boot/reset path on physical M1 with user
    approval and serial capture (read-only, no disk writes).
-4. Admin queue, IO queue, NVMMU TCB submission and interrupt handling,
-   then read-only identify/namespace probe, and only later disk attachment
-   and writable root.
+4. Admin queue/controller init and read-only identify/namespace probe in
+   `apple_ans.c` (pure helpers and fake-controller model done; driver path
+   not wired yet), then IO queue, NVMMU TCB submission, interrupt handling,
+   and only later disk attachment and writable root.

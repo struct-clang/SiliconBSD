@@ -47,6 +47,55 @@
 #define	APPLE_ANS_ACQ_DB		0x01004
 #define	APPLE_ANS_IOCQ_DB		0x0100c
 
+/*
+ * Standard NVMe controller registers within the "nvme" window and bit
+ * definitions used by the queue/controller setup path.  The offsets match
+ * <dev/nvme/nvme.h>; they are repeated here so the pure helpers remain
+ * self-contained for the userland unit test.
+ */
+#define	APPLE_ANS_REG_CAP		0x0000	/* 64-bit capabilities */
+#define	APPLE_ANS_REG_VS		0x0008	/* 32-bit version */
+#define	APPLE_ANS_REG_CC		0x0014	/* 32-bit controller config */
+#define	APPLE_ANS_REG_CSTS		0x001c	/* 32-bit controller status */
+#define	APPLE_ANS_REG_AQA		0x0024	/* 32-bit admin queue attrs */
+#define	APPLE_ANS_REG_ASQ		0x0028	/* 64-bit admin SQ base */
+#define	APPLE_ANS_REG_ACQ		0x0030	/* 64-bit admin CQ base */
+
+#define	APPLE_ANS_CC_EN			(1U << 0)
+#define	APPLE_ANS_CC_MPS_SHIFT		7
+#define	APPLE_ANS_CC_MPS_MASK		0xfU
+#define	APPLE_ANS_CC_SHN_SHIFT		14
+#define	APPLE_ANS_CC_SHN_MASK		(3U << APPLE_ANS_CC_SHN_SHIFT)
+#define	APPLE_ANS_CC_SHN_NORMAL		(1U << APPLE_ANS_CC_SHN_SHIFT)
+#define	APPLE_ANS_CC_IOSQES_SHIFT	16
+#define	APPLE_ANS_CC_IOCQES_SHIFT	20
+
+#define	APPLE_ANS_CSTS_RDY		(1U << 0)
+#define	APPLE_ANS_CSTS_CFS		(1U << 1)
+#define	APPLE_ANS_CSTS_SHST_SHIFT	2
+#define	APPLE_ANS_CSTS_SHST_MASK	(3U << APPLE_ANS_CSTS_SHST_SHIFT)
+
+/*
+ * NVMe command/completion queue entry sizes and identify payload size.
+ * T8103 linear submission queues store one 64-byte SQE per command tag at
+ * offset tag * APPLE_ANS_SQE_SIZE; completion queues store 16-byte CQEs.
+ */
+#define	APPLE_ANS_SQE_SIZE		64
+#define	APPLE_ANS_CQE_SIZE		16
+#define	APPLE_ANS_IDENTIFY_SIZE		4096
+
+/* NVMe admin opcodes used before IO queues exist. */
+#define	APPLE_ANS_OPC_DELETE_IO_SQ	0x00
+#define	APPLE_ANS_OPC_CREATE_IO_SQ	0x01
+#define	APPLE_ANS_OPC_DELETE_IO_CQ	0x04
+#define	APPLE_ANS_OPC_CREATE_IO_CQ	0x05
+#define	APPLE_ANS_OPC_IDENTIFY		0x06
+
+/* Identify CNS (controller or namespace structure) values. */
+#define	APPLE_ANS_ID_CNS_NS		0x00
+#define	APPLE_ANS_ID_CNS_CTRL		0x01
+#define	APPLE_ANS_ID_CNS_ACTIVE_NS	0x02
+
 #define	APPLE_ANS_NVMMU_NUM_TCBS	0x28100
 #define	APPLE_ANS_NVMMU_ASQ_TCB_BASE	0x28108
 #define	APPLE_ANS_NVMMU_IOSQ_TCB_BASE	0x28110
@@ -89,7 +138,9 @@
  * Note: U-Boot's shorter descriptor names the permission bits in the
  * opposite order (WRITE=bit0, READ=bit1); this definition follows the
  * hardware/T8103 behaviour used by the Linux driver (bit0 = from-device,
- * bit1 = to-device) for later queue work.  No TCB is programmed yet.
+ * bit1 = to-device) for later queue work.  The attach/boot hardware path
+ * does not program TCBs yet; the pure helpers in apple_ans_desc.h prepare
+ * them for the queue implementation and userland unit test.
  */
 struct apple_ans_tcb {
 	uint8_t		opcode;
@@ -119,5 +170,17 @@ _Static_assert(APPLE_ANS_NVMMU_TCB_STAT + sizeof(uint32_t) <=
     APPLE_ANS_NVME_WINDOW_MIN, "NVMMU register outside nvme window");
 _Static_assert(APPLE_ANS_LINEAR_IOSQ_DB + sizeof(uint32_t) <=
     APPLE_ANS_NVME_WINDOW_MIN, "linear doorbell outside nvme window");
+_Static_assert(APPLE_ANS_REG_CAP + sizeof(uint64_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "CAP outside nvme window");
+_Static_assert(APPLE_ANS_REG_CC + sizeof(uint32_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "CC outside nvme window");
+_Static_assert(APPLE_ANS_REG_CSTS + sizeof(uint32_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "CSTS outside nvme window");
+_Static_assert(APPLE_ANS_REG_AQA + sizeof(uint32_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "AQA outside nvme window");
+_Static_assert(APPLE_ANS_REG_ASQ + sizeof(uint64_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "ASQ outside nvme window");
+_Static_assert(APPLE_ANS_REG_ACQ + sizeof(uint64_t) <=
+    APPLE_ANS_NVME_WINDOW_MIN, "ACQ outside nvme window");
 
 #endif /* _APPLE_ANS_H_ */

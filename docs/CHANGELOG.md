@@ -3,7 +3,7 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
-## [Unreleased] — 2027-01-01 (Milestone 3: ANS2 DT audit + `apple_ans` foundation and opt-in RTKit boot/reset)
+## [Unreleased] — 2027-01-01 (Milestone 3: ANS2 DT audit + `apple_ans` foundation, NVMe admin/identify helpers and opt-in RTKit boot/reset)
 
 ### Added
 
@@ -46,16 +46,31 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   naming and its `0x4000`-byte/count-127 TCB allocation are documented and
   not relied upon.
 * `drivers/storage/apple_ans/apple_ans_desc.h` — pure, hardware-independent
-  ANS2 boot-decision and TCB/queue descriptor helpers (no MMIO/bus access):
-  boot status `0xde71ce55` recognition, clean-shutdown-before-reset and
-  reset-vs-wake decisions; T8103 setup values (`LINEAR_SQ_CTRL`,
-  `MAX_PEND_CMDS_CTRL`, `NVMMU_NUM_TCBS`, `AQA`), completion-ring
-  phase/head tracking with wrap toggle, tag-to-TCB lookup bounded to 64
-  tags, TCB clear and `apple_ans_tcb_prepare()` (opcode 0, command
-  id/length/PRP1/PRP2, DMA flags 0 / from-device bit 0 / to-device bit 1).
-  Boot decisions drive only the opt-in path; queue helpers are **not called
-  by the hardware attach path**; no register writes or TCB programming on
-  hardware.
+  ANS2 boot-decision, TCB/queue and NVMe admin/identify helpers (no
+  MMIO/bus access): boot status `0xde71ce55` recognition,
+  clean-shutdown-before-reset and reset-vs-wake decisions; T8103 setup
+  values (`LINEAR_SQ_CTRL`, `MAX_PEND_CMDS_CTRL`, `NVMMU_NUM_TCBS`,
+  `AQA`), NVMe `CC` value/disable/shutdown, `CAP` field decode and depth
+  check, `CSTS` ready/fatal/shutdown-status decode, SQE/CQ byte sizes,
+  completion-ring phase/head tracking with wrap toggle, tag-to-TCB lookup
+  bounded to 64 tags, TCB clear and `apple_ans_tcb_prepare()` (opcode 0,
+  command id/length/PRP1/PRP2, DMA flags 0 / from-device bit 0 /
+  to-device bit 1), `apple_ans_queue_submit()` with admin 0..1 vs IO
+  2..63 shared-tag validation and forced `cid`/TCB tag, and
+  `apple_ans_cqe_take()` consuming a pending completion; 64-byte SQE and
+  16-byte CQE structs with static offset asserts, admin SQE builders
+  (identify, create/delete IO CQ/SQ), TCB length mirroring `cdw12[15:0]`,
+  host-write opcode classification, one-/two-page `apple_ans_prp_simple()`
+  PRP pair builder (larger transfers rejected), minimal Identify
+  Controller/Namespace structs with static offset asserts,
+  `apple_ans_copy_id_string()` NUL/space trimming, namespace LBA-size/
+  capacity parsing and CQE status decode.  `apple_ans.h` gains
+  self-contained standard NVMe register offsets/bits (CAP/VS/CC/CSTS/AQA/
+  ASQ/ACQ, CC EN/MPS/SHN/IOSQES=6/IOCQES=4, CSTS RDY/CFS/SHST, SQE/CQE/
+  identify sizes, admin opcodes, CNS values) with window bounds asserts.
+  Boot decisions drive only the opt-in path; queue and NVMe helpers are
+  **not called by the hardware attach path**; no register writes or TCB
+  programming on hardware.
 * Explicit opt-in ANS2 RTKit boot/reset path in `apple_ans.c` — attach
   remains conservative, but writing `1` to `dev.apple_ans.<unit>.boot`
   (reads 1 while RTKit reports running, 0 otherwise; other values rejected)
@@ -72,12 +87,17 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   on hardware**.
 * `tests/unit/ans_desc_test.c` + `scripts/ans_desc_test_vm.py` +
   `make vm-ans-unit` — userland unit test compiled and run in the FreeBSD
-  15.2 build VM against fake NVMe registers and fake admin/IO TCB arrays:
-  881 checks covering boot status/action decisions, layout/offsets, setup
-  values, TCB clear/prepare/DMA flags, per-tag and per-queue isolation,
-  64-tag bounds, admin depth-2 and IO depth-64 CQ phase wrap, and NVMMU
-  invalidation; no Apple MMIO, `bus_space`, busdma, SART, IRQ or driver
-  path.
+  15.2 build VM against fake NVMe registers, fake admin/IO TCB arrays and
+  a small fake admin-queue controller model: 1323 checks covering boot
+  status/action decisions, layout/offsets, setup values, TCB
+  clear/prepare/DMA flags, per-tag and per-queue isolation, admin
+  0..1/IO 2..63 tag ranges, 64-tag bounds, admin depth-2 and IO depth-64
+  CQ phase wrap, NVMMU invalidation, NVMe CC/CAP/CSTS helpers, SQE/CQE
+  layouts, admin SQE builders, one-/two-page PRP pairs, identify string
+  and namespace geometry parsing, CQE status decode/take, and a simulated
+  controller enable/admin queue/identify/create/delete/error sequence with
+  CQ doorbell and TCB invalidation; no Apple MMIO, `bus_space`, busdma,
+  SART, IRQ or driver path.
 * `drivers/storage/Makefile`, top-level `drivers/Makefile` (`SUBDIR= soc
   storage`), `drivers/storage/README.md`; `scripts/build_drivers_vm.py` now
   packs `drivers/` (archive root `drivers/`), builds `soc/` and `storage/`,
@@ -104,27 +124,30 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   no driver/MMIO/PMGR/SART/mailbox/RTKit/IRQ/queue path executed.
 * T33: **PASS** (`scripts/build_drivers_vm.py --log
   tests/logs/drivers-vm-build-ans-2027-01-01.log`, rebuilt after adding the
-  opt-in RTKit boot/reset path and boot-decision helpers) — source archive
-  SHA-256 `b1977f1b…88e7` (prior archive `d818a77c…2886` after
-  `apple_ans_desc.h`, initial archive `6bca4138…b89b`); all eight modules
-  built with `-Werror`; other modules unchanged; `apple_ans.ko` 24,448 bytes
-  SHA-256 `3523b61d…4e40`; all eight loaded in order id=2..9 (`apple_ans`
-  id=6 as `simplebus/apple_ans`), unloaded reverse id=9..2 with RC=0 and
-  clean poweroff.  **Compile + module registration/load/unload only**: QEMU
-  `virt` has no ANS2/SART/mailbox/RTKit/PMGR nodes, so probe/attach, PMGR
-  power-on, MMIO mapping, IRQ allocation, SART/mailbox/reset lookup,
-  busdma/SART shmem callbacks, the opt-in RTKit/reset/boot path and all
-  other hardware paths are unexecuted; no Apple hardware touched; not
-  hardware-tested.
+  pure NVMe admin/identify/PRP helpers and fake-controller model) — source
+  archive SHA-256 `08348169…4494` (prior archive `b1977f1b…88e7` after the
+  opt-in RTKit boot/reset path and boot-decision helpers, `d818a77c…2886`
+  after `apple_ans_desc.h`, initial `6bca4138…b89b`); all eight modules
+  built with `-Werror`; all module hashes unchanged including
+  `apple_ans.ko` 24,448 bytes SHA-256 `3523b61d…4e40`; all eight loaded in
+  order id=2..9 (`apple_ans` id=6 as `simplebus/apple_ans`), unloaded
+  reverse id=9..2 with RC=0 and clean poweroff.  **Compile + module
+  registration/load/unload only**: QEMU `virt` has no
+  ANS2/SART/mailbox/RTKit/PMGR nodes, so probe/attach, PMGR power-on, MMIO
+  mapping, IRQ allocation, SART/mailbox/reset lookup, busdma/SART shmem
+  callbacks, the opt-in RTKit/reset/boot path and all other hardware paths
+  are unexecuted; no Apple hardware touched; not hardware-tested.
 * T34: **PASS** (`make vm-ans-unit`,
-  `tests/logs/ans-desc-unit-2027-01-01.log`) — userland boot-decision and
-  descriptor/ring unit test (`ans_desc_test.c` against
-  `apple_ans.h`/`apple_ans_desc.h` and a fake NVMe register/TCB model)
-  built with `cc -std=gnu11 -O2 -Wall -Wextra -Werror` in the FreeBSD 15.2
-  build VM; `ANS_DESC_UNIT_RESULT=PASS checks=881 failures=0`; clean
-  poweroff.  **Fake-register unit test only**: no Apple MMIO, `bus_space`,
-  busdma, SART, IRQ, reset or `apple_ans` probe/attach path executed; no
-  Apple hardware touched; not hardware-tested.
+  `tests/logs/ans-desc-unit-2027-01-01.log`) — userland boot-decision,
+  TCB/queue and NVMe admin/identify helper unit test (`ans_desc_test.c`
+  against `apple_ans.h`/`apple_ans_desc.h`, a fake NVMe register/TCB model
+  and a fake admin-queue controller model) built with
+  `cc -std=gnu11 -O2 -Wall -Wextra -Werror` in the FreeBSD 15.2 build VM;
+  source archive SHA-256 `58a76d18…8596` (prior archive `1774b004…5be3`);
+  `ANS_DESC_UNIT_RESULT=PASS checks=1323 failures=0`; clean poweroff.
+  **Fake-register/controller-model unit test only**: no Apple MMIO,
+  `bus_space`, busdma, SART, IRQ, reset or `apple_ans` probe/attach path
+  executed; no Apple hardware touched; not hardware-tested.
 
 ## [Unreleased] — 2026-12-31 (Milestone 3: SMC child cells + hwmon sensor cell)
 

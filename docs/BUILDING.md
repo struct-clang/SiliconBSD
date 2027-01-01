@@ -560,11 +560,13 @@ Current modules:
   reset/IRQ/SART/busdma-shmem paths, the opt-in RTKit/reset/boot path and
   all hardware behavior remain untested.  Latest transcript:
   `tests/logs/drivers-vm-build-ans-2027-01-01.log` (T33; all eight modules,
-  source archive SHA-256 `b1977f1b…88e7` after adding the opt-in RTKit
-  boot/reset path; `apple_ans.ko` 24,448 bytes SHA-256 `3523b61d…4e40` —
-  a separate userland fake-register helper unit test (`make vm-ans-unit`,
-  T34, log `tests/logs/ans-desc-unit-2027-01-01.log`, 881 checks) exercises
-  the boot-decision and TCB/queue helpers; previous final SoC log
+  source archive SHA-256 `08348169…4494` after adding the pure NVMe
+  admin/identify helpers and fake-controller test, prior `b1977f1b…88e7`;
+  `apple_ans.ko` 24,448 bytes SHA-256 `3523b61d…4e40` unchanged —
+  a separate userland fake-register/controller-model helper unit test
+  (`make vm-ans-unit`, T34, log `tests/logs/ans-desc-unit-2027-01-01.log`,
+  1323 checks) exercises the boot-decision, TCB/queue and NVMe
+  admin/identify helpers; previous final SoC log
   `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`, T31; initial
   T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`; T28 SMC log
   `drivers-vm-build-smc-2026-12-31.log`; DART log

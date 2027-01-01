@@ -52,7 +52,7 @@ help:
 	@echo "  make clean-image   build clean VM baseline qcow2 + raw from build disk"
 	@echo "  make vm-clean-test boot clean qcow2 and raw images (snapshot/read-only)"
 	@echo "  make vm-drivers  build + kldload/kldunload drivers/soc+drivers/storage modules in snapshot VM"
-	@echo "  make vm-ans-unit  build+run ANS2 TCB/queue descriptor unit test with fake registers in VM"
+	@echo "  make vm-ans-unit  build+run ANS2 descriptor/NVMe helper unit test with fake registers in VM"
 	@echo "  make status      show build inputs and captured log files"
 	@echo "  make clean-vm    remove VM disks (keeps downloaded archives)"
 

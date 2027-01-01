@@ -21,7 +21,7 @@ approach. "Status" uses the project status vocabulary (see README).
 | 5 | Watchdog / reset | `drivers/watchdog/apple_wdt.c` | `sys/arm64/apple/apple_wdog.c` (`apple,wdt`) | Already upstream | In upstream (not hardware-tested) |
 | 6 | GPIO / pinctrl | `drivers/pinctrl/pinctrl-apple-gpio.c` | `sys/arm64/apple/apple_pinctrl.c` (`apple,pinctrl`) | Already upstream (no GPIO IRQs) | In upstream (not hardware-tested) |
 | 7 | DART IOMMU | `drivers/iommu/apple-dart.c` (GPL-2.0-only) | none | Native FreeBSD `apple_dart` module in `drivers/soc/apple_dart/` (independent reimplementation from register interface, no code copied); bypass/disable foundation only, no page tables, no busdma | Compiles; Tested in VM (module load/unload only) |
-| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` (GPL-2.0) + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD `apple_ans` foundation in `drivers/storage/apple_ans/` (independent BSD-2-Clause reimplementation from hardware behaviour/register facts; no GPL code copied) reusing PMGR/SART/mailbox/RTKit primitives; conservative attach + RTKit shmem callbacks + diagnostics + explicit opt-in RTKit boot/reset path (unexecuted); no queue/disk yet; FreeBSD NVMe core for later queues | Compiles; Tested in VM (module load/unload only, QEMU virt); static `make check-ans` DT audit; userland fake-register descriptor/boot helper unit test in VM (`make vm-ans-unit`, T34) |
+| 8 | Internal storage (ANS2 NVMe) | `drivers/nvme/host/apple.c` (GPL-2.0) + `soc/apple/{rtkit,sart}.c` | PCI NVMe only (T2 quirks); no ANS platform driver | Native FreeBSD `apple_ans` foundation in `drivers/storage/apple_ans/` (independent BSD-2-Clause reimplementation from hardware behaviour/register facts; no GPL code copied) reusing PMGR/SART/mailbox/RTKit primitives; conservative attach + RTKit shmem callbacks + diagnostics + explicit opt-in RTKit boot/reset path (unexecuted); pure boot/TCB/queue/NVMe admin+identify helpers with a fake-controller model test; no driver queue/disk yet; FreeBSD NVMe core for later queues | Compiles; Tested in VM (module load/unload only, QEMU virt); static `make check-ans` DT audit; userland fake-register descriptor/NVMe helper unit test in VM (`make vm-ans-unit`, T34) |
 | 9 | PCIe host bridge | `drivers/pci/controller/pcie-apple.c` | `pci_host_generic_fdt.c` lacks `apple,pcie`; no Apple host driver | Native FreeBSD host driver (ECAM core + Apple init + MSI) | Not implemented |
 | 10 | USB3 / USB-C (DWC3 + ATC PHY) | `usb/dwc3/dwc3-apple.c`, `phy/apple/atc.c`, `dptx.c` | `dwc3.c` core + Rockchip/Allwinner glue; no ATC PHY | Native glue driver + USB PHY/Type-C work | Not implemented |
 | 11 | Thunderbolt / USB4 | `drivers/thunderbolt/apple.c` + Linux Thunderbolt/USB4 core | none | Research only; depends on a USB4 subsystem that does not exist in FreeBSD | Not implemented (blocked on subsystem) |
@@ -222,15 +222,19 @@ by this project.
   so no probe/attach/MMIO/IRQ/SART/DMA path executed); no Apple hardware was
   touched.  T34 (`make vm-ans-unit`,
   `tests/logs/ans-desc-unit-2027-01-01.log`) compiles and runs a userland
-  unit test of the pure TCB/queue and boot-decision helpers against fake
-  NVMe registers and TCB arrays in the FreeBSD build VM (881 checks: boot
-  status/action decisions, register setup values, TCB layout/clearing/DMA
-  flags, tag/queue isolation, admin depth-2 and IO depth-64 CQ phase wrap,
-  NVMMU invalidation).  This is a fake-register unit test only — no Apple
-  MMIO, busdma, SART, IRQ or hardware path executed.  Real validation
-  requires physical M1 with user approval (read-only first).
-* **Implemented (foundation + descriptor/boot helpers + opt-in RTKit
-  boot/reset, 2027-01-01)**: `drivers/storage/apple_ans/apple_ans.c`,
+  unit test of the pure boot-decision, TCB/queue and NVMe admin/identify
+  helpers against fake NVMe registers, TCB arrays and a fake admin-queue
+  controller model in the FreeBSD build VM (1323 checks: boot status/action
+  decisions, register setup values, TCB layout/clearing/DMA flags,
+  tag/queue isolation, admin depth-2 and IO depth-64 CQ phase wrap, NVMMU
+  invalidation, NVMe CC/CAP/CSTS helpers, SQE builders, PRP pairs, identify
+  string/namespace parsing and a simulated controller enable/admin
+  queue/identify/create/delete/error sequence with CQ doorbell and TCB
+  invalidation).  This is a fake-register/controller-model unit test only —
+  no Apple MMIO, busdma, SART, IRQ or hardware path executed.  Real
+  validation requires physical M1 with user approval (read-only first).
+* **Implemented (foundation + descriptor/boot/NVMe helpers + opt-in
+  RTKit boot/reset, 2027-01-01)**: `drivers/storage/apple_ans/apple_ans.c`,
   `apple_ans.h`, `apple_ans_desc.h`, `Makefile`.
   Probes enabled `apple,t8103-nvme-ans2` / `apple,nvme-ans2` simple-bus
   nodes; powers `power-domains` via `apple_pmgr_power_on_consumer()`; maps
@@ -259,21 +263,37 @@ by this project.
   opt-in path is **not executed** in VM or on hardware.
   `apple_ans.h` records T8103 offsets, boot status `0xde71ce55`, admin
   depth 2, 64 shared tags, 128-byte TCB at `0x80` pitch, per-queue 64-slot
-  TCB array (`0x2000` bytes), linear SQ/NVMMU registers and coproc `RUN`
-  bit; U-Boot's shorter TCB uses opposite DMA flag naming (documented and
-  not relied upon) and U-Boot's `0x4000`-byte TCB allocation/count 127
-  differs from the 64-slot/`0x2000`/count-63 layout used by the Linux
-  driver and m1n1 tracer (documented; the descriptor helpers follow the
-  64-slot layout).  `apple_ans_desc.h` adds pure, unit-testable boot
-  decision and TCB/queue helpers; queue helpers are not wired into any
-  hardware path yet and boot helpers drive only the opt-in path.
+  TCB array (`0x2000` bytes), linear SQ/NVMMU registers, coproc `RUN` bit
+  and self-contained standard NVMe controller registers/bit definitions
+  (CAP/VS/CC/CSTS/AQA/ASQ/ACQ, CC EN/MPS/SHN/IOSQES=6/IOCQES=4, CSTS
+  RDY/CFS/SHST, SQE 64/CQE 16 bytes, identify 4096 bytes, admin
+  create/delete SQ/CQ and identify opcodes, CNS 0/1/2); U-Boot's shorter
+  TCB uses opposite DMA flag naming (documented and not relied upon) and
+  U-Boot's `0x4000`-byte TCB allocation/count 127 differs from the
+  64-slot/`0x2000`/count-63 layout used by the Linux driver and m1n1
+  tracer (documented; the descriptor helpers follow the 64-slot layout).
+  `apple_ans_desc.h` adds pure, unit-testable boot decision and
+  TCB/queue helpers plus NVMe controller configuration (CC value/disable/
+  shutdown, CAP field decode/depth check, CSTS ready/fatal/shutdown
+  status, SQ/CQ byte sizes), 64-byte SQE and 16-byte CQE structs with
+  static offset asserts, admin SQE builders (identify, create/delete IO
+  CQ/SQ), TCB length mirroring `cdw12[15:0]`, host-write opcode
+  classification, one-/two-page PRP pair builder (larger transfers
+  rejected), minimal Identify Controller/Namespace structs with static
+  offset asserts, ID string NUL/space trimming, namespace LBA-size and
+  capacity parsing, CQE status decode/take, and `apple_ans_queue_submit()`
+  with shared-tag validation (admin 0..1, IO 2..63); queue and NVMe
+  helpers are not wired into any hardware path yet and boot helpers drive
+  only the opt-in path.
 * **Status**: Compiles; Tested in VM (module load/unload only, QEMU `virt`);
   static DT audit (`make check-ans`, T32); userland fake-register
-  descriptor/boot helper unit test in VM (`make vm-ans-unit`, T34); not
-  hardware-tested; opt-in RTKit boot/reset path and NVMe queue path
-  unexecuted.  Next: validate opt-in RTKit boot/reset on physical M1 with
-  user approval, then admin/IO queues, interrupt handling and read-only
-  identify probe.
+  descriptor/NVMe helper and fake-controller unit test in VM
+  (`make vm-ans-unit`, T34, 1323 checks); not hardware-tested; opt-in
+  RTKit boot/reset path and NVMe queue path unexecuted.  Next: validate
+  opt-in RTKit boot/reset on physical M1 with user approval, wire the
+  admin queue/controller init and read-only identify/namespace probe into
+  `apple_ans.c` using the unit-tested helpers, then IO queues, interrupt
+  handling and disk attachment.
 
 ### 2.8 PCIe host bridge
 

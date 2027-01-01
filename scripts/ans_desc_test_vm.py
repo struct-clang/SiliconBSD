@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Build and run the Apple ANS2 TCB/queue descriptor unit test in a
+"""Build and run the Apple ANS2 descriptor/NVMe helper unit test in a
 disposable FreeBSD 15.2 arm64 build VM on QEMU/HVF.
 
-The test compiles the pure helpers from drivers/storage/apple_ans with
-the kernel's userland cc and executes them against a fake NVMe register
-block/TCB array.  It never accesses Apple MMIO, bus_space, busdma, SART
-or interrupts and proves nothing about physical hardware.
+The test compiles the pure helpers from drivers/storage/apple_ans (boot
+decisions, TCB/queue, NVMe SQE/CQE, PRP and identify parsing) with the
+kernel's userland cc and executes them against a fake NVMe register block,
+TCB arrays and a fake admin queue/controller model.  It never accesses
+Apple MMIO, bus_space, busdma, SART or interrupts and proves nothing about
+physical hardware.
 
 Output (optional):
   tests/logs/ans-desc-unit-<date>.log (written by --log)
@@ -126,7 +128,7 @@ def main():
                 raise RuntimeError(f"command failed: {cmd}")
             return text
 
-        logline("# SiliconBSD ANS2 TCB/queue descriptor unit test")
+        logline("# SiliconBSD ANS2 descriptor/NVMe helper unit test")
         logline(f"# generated_utc: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}")
         logline(f"# source_archive_sha256: {src_sha}")
         logline("# scope: userland unit test with fake NVMe registers in QEMU virt; "
@@ -162,8 +164,9 @@ def main():
             raise RuntimeError("unit test failed")
 
         ok = True
-        logline("RESULT: PASS (userland descriptor/ring unit test with fake "
-                "registers in QEMU virt; not hardware or driver execution)")
+        logline("RESULT: PASS (userland descriptor/NVMe helper unit test "
+                "with fake registers in QEMU virt; not hardware or driver "
+                "execution)")
     except Exception as e:  # noqa: BLE001
         error = e
         logline(f"RESULT: FAIL ({e})")
