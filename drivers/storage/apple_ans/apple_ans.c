@@ -3,8 +3,8 @@
  *
  * Copyright (c) 2026 The SiliconBSD Project
  *
- * Apple ANS2 NVMe platform controller driver for FreeBSD (initial
- * foundation).
+ * Apple ANS2 NVMe platform controller driver for FreeBSD (foundation
+ * with an explicit opt-in RTKit boot/reset path).
  *
  * This is an independent clean-room implementation written for FreeBSD
  * from the documented Apple ANS2 hardware behaviour and the NVMe
@@ -14,7 +14,7 @@
  * queue/tag geometry and descriptor layout; no source code is copied.
  * Project code is BSD-2-Clause.
  *
- * Scope of this first version (conservative attach only):
+ * Scope (conservative attach plus explicit opt-in boot/reset):
  *  - probes enabled "apple,t8103-nvme-ans2" / "apple,nvme-ans2" DT nodes;
  *  - powers the PMGR power domains listed in the node's "power-domains"
  *    property via apple_pmgr_power_on_consumer();
@@ -23,19 +23,32 @@
  *    (no interrupt is consumed or acknowledged yet);
  *  - resolves the "apple,sart" phandle (ANS2 uses SART, not DART, for its
  *    DMA allow-list), the "mboxes" ASC mailbox provider and the PMGR reset
- *    handle (acquired only; never asserted/deasserted here);
+ *    handle (acquired only; attach never asserts/deasserts it, the opt-in
+ *    boot path may);
  *  - provides the RTKit shmem_setup/shmem_destroy callbacks using coherent
- *    busdma memory registered in SART, ready for a later explicit boot path;
+ *    busdma memory registered in SART, ready for the explicit opt-in boot
+ *    path;
  *  - exposes read-only diagnostic sysctls for the boot status, coproc
- *    control and NVMe capabilities registers plus the MMIO bases/sizes.
+ *    control and NVMe capabilities registers plus the MMIO bases/sizes;
+ *  - provides an explicit opt-in boot/reset action via the
+ *    dev.apple_ans.<unit>.boot sysctl (write 1): it initializes RTKit on
+ *    demand, cleanly shuts down a running RTKit instance before asserting
+ *    the PMGR reset, reinitializes RTKit while reset is held, deasserts
+ *    reset, sets the coprocessor RUN bit and boots RTKit, then polls the
+ *    NVMe boot-status register.  If the coprocessor CPU is already running
+ *    while no RTKit instance is running, it uses the wake path instead of
+ *    asserting reset underneath the firmware.
  *
  * Deliberately NOT implemented in this version:
- *  - no apple_rtkit_init()/boot()/wake()/shutdown() call, so no mailbox
- *    interrupt/taskqueue is started and no RTKit protocol message is sent;
- *  - no reset assert/deassert, no coproc RUN write, no ANS/NVMe register
- *    writes and no queue/NVMMU/TCB programming or command submission;
- *  - no NVMe controller initialization, namespace/disk attachment or
- *    shutdown handler.
+ *  - attach alone does not initialize RTKit, start the mailbox receive
+ *    interrupt/taskqueue, send any RTKit protocol message, touch the reset
+ *    or write any ANS/NVMe register; the boot path above only runs after
+ *    an explicit write to the opt-in sysctl;
+ *  - no NVMe LINEAR_SQ/NVMMU/TCB/queue programming, command submission,
+ *    interrupt handler, namespace/disk attachment or NVMe controller
+ *    initialization;
+ *  - no shutdown handler or suspend/resume; detach cleans up an RTKit
+ *    instance created by the opt-in path (clean shutdown, clear RUN, free).
  *
  * Prerequisites (all resolved in attach and loaded before apple_ans):
  *  - PMGR pwrstate provider (apple_pmgr) must have attached so the
@@ -46,7 +59,8 @@
  *
  * QEMU virt has no Apple ANS2/PMGR/SART/mailbox nodes, so only compilation
  * and module load/unload have been exercised; none of the MMIO, PMGR, SART,
- * mailbox, reset, DMA or RTKit paths have run on hardware.
+ * mailbox, reset, DMA or RTKit paths have run on hardware.  The opt-in boot
+ * path is untested until validated on hardware with user approval.
  */
 
 #include <sys/param.h>
@@ -56,10 +70,12 @@
 #include <sys/malloc.h>
 #include <sys/module.h>
 #include <sys/rman.h>
+#include <sys/sx.h>
 #include <sys/sysctl.h>
 #include <sys/types.h>
 
 #include <machine/bus.h>
+#include <machine/clock.h>
 #include <machine/resource.h>
 
 #include <dev/hwreset/hwreset.h>
@@ -106,6 +122,13 @@ struct apple_ans_softc {
 	struct apple_mbox	*mbox;
 	hwreset_t		reset;
 	const struct apple_rtkit_ops *rtkit_ops;
+	struct apple_rtkit	*rtk;
+	struct sx		lock;
+	struct sysctl_ctx_list	sysctl_ctx;
+	int			boot_result;
+	uint32_t		last_boot_status;
+	bool			cpu_started;
+	bool			detaching;
 };
 
 struct apple_ans_load_result {
@@ -284,13 +307,180 @@ apple_ans_shmem_destroy(void *cookie, struct apple_rtkit_shmem *bfr)
 }
 
 /*
- * RTKit operations for a future explicit ANS2 boot path.  They are not
- * invoked yet because attach does not create an RTKit instance.
+ * RTKit operations used by the opt-in boot path.  No RTKit instance is
+ * created during attach; these callbacks only run after an explicit write
+ * to the boot sysctl.
  */
 static const struct apple_rtkit_ops apple_ans_rtkit_ops = {
 	.shmem_setup = apple_ans_shmem_setup,
 	.shmem_destroy = apple_ans_shmem_destroy,
 };
+
+static int
+apple_ans_wait_boot_status(struct apple_ans_softc *sc)
+{
+	uint32_t status;
+	u_int i, polls;
+
+	polls = (APPLE_ANS_BOOT_TIMEOUT_MS * 1000) /
+	    APPLE_ANS_BOOT_POLL_DELAY_US;
+	if (polls == 0)
+		polls = 1;
+	status = 0;
+	for (i = 0; i < polls; i++) {
+		status = bus_space_read_4(sc->nvme_bst, sc->nvme_bsh,
+		    APPLE_ANS_BOOT_STATUS);
+		sc->last_boot_status = status;
+		if (apple_ans_boot_status_ok(status))
+			return (0);
+		if (i + 1 < polls)
+			DELAY(APPLE_ANS_BOOT_POLL_DELAY_US);
+	}
+	device_printf(sc->dev,
+	    "ANS boot status timeout after %u ms: last 0x%08x\n",
+	    APPLE_ANS_BOOT_TIMEOUT_MS, status);
+	return (ETIMEDOUT);
+}
+
+/*
+ * Explicit RTKit boot/reset path.  Called only from the opt-in boot sysctl
+ * with sc->lock held exclusively.  It never programs NVMe queues or NVMMU
+ * state; it only brings up the coprocessor firmware and checks the boot
+ * status register.
+ */
+static int
+apple_ans_boot_locked(struct apple_ans_softc *sc)
+{
+	enum apple_ans_boot_action action;
+	uint32_t ctrl;
+	int error;
+
+	if (sc->detaching)
+		return (ENXIO);
+	if (sc->nvme_res == NULL || sc->ans_res == NULL ||
+	    sc->sart == NULL || sc->mbox == NULL || sc->reset == NULL)
+		return (ENXIO);
+
+	if (sc->rtk == NULL) {
+		sc->rtk = apple_rtkit_init(sc->dev, sc, NULL, 0,
+		    &apple_ans_rtkit_ops);
+		if (sc->rtk == NULL) {
+			device_printf(sc->dev, "RTKit init failed\n");
+			return (ENXIO);
+		}
+	}
+	if (apple_rtkit_is_crashed(sc->rtk)) {
+		device_printf(sc->dev,
+		    "RTKit is crashed; cannot recover without a reboot\n");
+		return (EIO);
+	}
+
+	/*
+	 * Cleanly shut down the firmware before reset.  Only attempt this
+	 * for an RTKit instance we booted; clearing RUN afterwards is the
+	 * established shutdown convention.
+	 */
+	if (apple_ans_boot_needs_shutdown(apple_rtkit_is_running(sc->rtk))) {
+		device_printf(sc->dev,
+		    "shutting down RTKit cleanly before reset\n");
+		error = apple_rtkit_shutdown(sc->rtk);
+		if (error != 0) {
+			device_printf(sc->dev,
+			    "RTKit shutdown before reset failed: %d\n", error);
+			return (error);
+		}
+		bus_space_write_4(sc->ans_bst, sc->ans_bsh,
+		    APPLE_ANS_COPROC_CPU_CONTROL, 0);
+		sc->cpu_started = false;
+	}
+
+	ctrl = bus_space_read_4(sc->ans_bst, sc->ans_bsh,
+	    APPLE_ANS_COPROC_CPU_CONTROL);
+	action = apple_ans_boot_action(apple_rtkit_is_running(sc->rtk),
+	    (ctrl & APPLE_ANS_COPROC_CPU_CONTROL_RUN) != 0);
+
+	if (action == APPLE_ANS_BOOT_ACTION_RESET) {
+		error = hwreset_assert(sc->reset);
+		if (error != 0) {
+			device_printf(sc->dev,
+			    "PMGR reset assert failed: %d\n", error);
+			return (error);
+		}
+		error = apple_rtkit_reinit(sc->rtk);
+		if (error != 0) {
+			device_printf(sc->dev,
+			    "RTKit reinit in reset failed: %d\n", error);
+			return (error);
+		}
+		error = hwreset_deassert(sc->reset);
+		if (error != 0) {
+			device_printf(sc->dev,
+			    "PMGR reset deassert failed: %d\n", error);
+			return (error);
+		}
+		bus_space_write_4(sc->ans_bst, sc->ans_bsh,
+		    APPLE_ANS_COPROC_CPU_CONTROL,
+		    APPLE_ANS_COPROC_CPU_CONTROL_RUN);
+		sc->cpu_started = true;
+		error = apple_rtkit_boot(sc->rtk);
+		if (error != 0) {
+			device_printf(sc->dev, "RTKit boot failed: %d\n",
+			    error);
+			return (error);
+		}
+	} else {
+		device_printf(sc->dev,
+		    "ANS CPU already running; waking RTKit without reset\n");
+		error = apple_rtkit_wake(sc->rtk);
+		if (error != 0) {
+			device_printf(sc->dev, "RTKit wake failed: %d\n",
+			    error);
+			return (error);
+		}
+		sc->cpu_started = true;
+	}
+
+	error = apple_ans_wait_boot_status(sc);
+	if (error != 0)
+		return (error);
+	device_printf(sc->dev,
+	    "ANS firmware booted: boot status 0x%08x\n",
+	    sc->last_boot_status);
+	return (0);
+}
+
+/*
+ * Opt-in boot/reset action.  Reading returns 1 when RTKit reports the
+ * coprocessor as running, 0 otherwise.  Writing 1 triggers the explicit
+ * boot/reset path; any other value is rejected.  Attach never triggers it.
+ */
+static int
+apple_ans_sysctl_boot(SYSCTL_HANDLER_ARGS)
+{
+	struct apple_ans_softc *sc;
+	int error, val;
+
+	sc = arg1;
+	if (req->newptr == NULL) {
+		sx_slock(&sc->lock);
+		val = (sc->rtk != NULL &&
+		    apple_rtkit_is_running(sc->rtk)) ? 1 : 0;
+		sx_sunlock(&sc->lock);
+		return (SYSCTL_OUT(req, &val, sizeof(val)));
+	}
+	val = 0;
+	error = SYSCTL_IN(req, &val, sizeof(val));
+	if (error != 0)
+		return (error);
+	if (val != 1)
+		return (EINVAL);
+
+	sx_xlock(&sc->lock);
+	error = apple_ans_boot_locked(sc);
+	sc->boot_result = error;
+	sx_xunlock(&sc->lock);
+	return (error);
+}
 
 static int
 apple_ans_sysctl_boot_status(SYSCTL_HANDLER_ARGS)
@@ -501,7 +691,14 @@ apple_ans_attach(device_t dev)
 		goto fail;
 	}
 
-	ctx = device_get_sysctl_ctx(dev);
+	sx_init(&sc->lock, "apple_ans");
+	sc->boot_result = 0;
+	sc->last_boot_status = 0;
+	sc->cpu_started = false;
+	sc->detaching = false;
+
+	sysctl_ctx_init(&sc->sysctl_ctx);
+	ctx = &sc->sysctl_ctx;
 	children = SYSCTL_CHILDREN(device_get_sysctl_tree(dev));
 	SYSCTL_ADD_U64(ctx, children, OID_AUTO, "nvme_base", CTLFLAG_RD,
 	    &sc->nvme_base, 0, "NVMe register window base");
@@ -525,11 +722,22 @@ apple_ans_attach(device_t dev)
 	    CTLTYPE_U64 | CTLFLAG_RD | CTLFLAG_MPSAFE, sc, 0,
 	    apple_ans_sysctl_nvme_cap, "QU",
 	    "NVMe controller capabilities register (read-only)");
+	SYSCTL_ADD_PROC(ctx, children, OID_AUTO, "boot",
+	    CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_MPSAFE, sc, 0,
+	    apple_ans_sysctl_boot, "I",
+	    "Write 1 to opt in to explicit RTKit reset/boot path; "
+	    "reads 1 while RTKit is running");
+	SYSCTL_ADD_INT(ctx, children, OID_AUTO, "boot_result", CTLFLAG_RD,
+	    &sc->boot_result, 0, "Last explicit boot/reset errno (0 = ok)");
+	SYSCTL_ADD_U32(ctx, children, OID_AUTO, "last_boot_status",
+	    CTLFLAG_RD, &sc->last_boot_status, 0,
+	    "Last observed ANS boot status register value");
 
 	device_printf(dev,
 	    "ANS2 foundation attached: nvme=0x%jx+0x%jx ans=0x%jx+0x%jx "
 	    "irq=%ju; SART/mailbox/reset resolved; "
-	    "RTKit boot, reset and queue programming NOT started\n",
+	    "RTKit boot/reset is opt-in via dev.apple_ans.<unit>.boot=1 "
+	    "and queue programming NOT implemented\n",
 	    (uintmax_t)sc->nvme_base, (uintmax_t)sc->nvme_size,
 	    (uintmax_t)sc->ans_base, (uintmax_t)sc->ans_size,
 	    (uintmax_t)sc->irq);
@@ -564,13 +772,43 @@ static int
 apple_ans_detach(device_t dev)
 {
 	struct apple_ans_softc *sc;
+	struct apple_rtkit *rtk;
+	int error;
 
 	sc = device_get_softc(dev);
 
 	/*
-	 * No RTKit instance or shmem buffers exist yet; a future boot path
-	 * must free RTKit (which invokes shmem_destroy) before detach.
+	 * Serialize against the opt-in boot/reset sysctl.  If the opt-in
+	 * path created an RTKit instance, cleanly shut down a running
+	 * firmware, clear the coprocessor RUN bit and free RTKit (which
+	 * invokes shmem_destroy and removes SART allow-list regions).
 	 */
+	sx_xlock(&sc->lock);
+	sc->detaching = true;
+	rtk = sc->rtk;
+	sc->rtk = NULL;
+	if (rtk != NULL) {
+		if (apple_rtkit_is_running(rtk)) {
+			error = apple_rtkit_shutdown(rtk);
+			if (error != 0)
+				device_printf(dev,
+				    "RTKit shutdown on detach failed: %d\n",
+				    error);
+		}
+		if ((apple_rtkit_is_running(rtk) || sc->cpu_started) &&
+		    sc->ans_res != NULL) {
+			bus_space_write_4(sc->ans_bst, sc->ans_bsh,
+			    APPLE_ANS_COPROC_CPU_CONTROL, 0);
+			sc->cpu_started = false;
+		}
+		apple_rtkit_free(rtk);
+	}
+	sx_xunlock(&sc->lock);
+
+	/* Remove our sysctls and wait for any handlers before freeing state. */
+	sysctl_ctx_free(&sc->sysctl_ctx);
+	sx_destroy(&sc->lock);
+
 	if (sc->reset != NULL) {
 		hwreset_release(sc->reset);
 		sc->reset = NULL;

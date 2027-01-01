@@ -79,6 +79,7 @@
 #define	APPLE_ANS_TCB_DMA_FROM_DEVICE	(1U << 0)
 #define	APPLE_ANS_TCB_DMA_TO_DEVICE	(1U << 1)
 #define	APPLE_ANS_BOOT_TIMEOUT_MS	1000
+#define	APPLE_ANS_BOOT_POLL_DELAY_US	1000
 
 /*
  * NVMMU Translation Control Block (TCB), indexed by NVMe command tag.

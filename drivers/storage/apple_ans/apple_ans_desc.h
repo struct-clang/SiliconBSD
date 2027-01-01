@@ -32,6 +32,41 @@ struct apple_ans_queue_state {
 };
 
 /*
+ * Explicit RTKit boot/reset sequencing decisions.
+ *
+ * A running RTKit instance must be shut down cleanly before the PMGR reset
+ * is asserted.  Once the coprocessor RUN bit is clear the reset/init path
+ * asserts reset, reinitializes RTKit, deasserts reset, sets RUN and calls
+ * apple_rtkit_boot().  If the CPU is already running but our RTKit instance
+ * is not (for example firmware left running by a previous boot stage) the
+ * reset must not be asserted underneath it; the wake path is used instead.
+ */
+enum apple_ans_boot_action {
+	APPLE_ANS_BOOT_ACTION_RESET = 0,
+	APPLE_ANS_BOOT_ACTION_WAKE = 1,
+};
+
+static inline int
+apple_ans_boot_status_ok(uint32_t status)
+{
+	return (status == APPLE_ANS_BOOT_STATUS_OK);
+}
+
+static inline int
+apple_ans_boot_needs_shutdown(int rtk_running)
+{
+	return (rtk_running != 0);
+}
+
+static inline enum apple_ans_boot_action
+apple_ans_boot_action(int rtk_running, int cpu_running)
+{
+	if (apple_ans_boot_needs_shutdown(rtk_running) || !cpu_running)
+		return (APPLE_ANS_BOOT_ACTION_RESET);
+	return (APPLE_ANS_BOOT_ACTION_WAKE);
+}
+
+/*
  * T8103 controller setup values.
  *
  * LINEAR_SQ_CTRL enables the linear submission queue/NVMMU path.

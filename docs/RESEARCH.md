@@ -439,10 +439,11 @@ Open technical questions:
    64-bit DMA limits) is unverified on hardware.  ANS2 on T8103 is **not** a
    DART consumer: its DT node references SART (`apple,sart`), not DART.
 3. ANS2 storage: needs a native FreeBSD driver (platform device, RTKit, SART,
-   NVMMU, TCB/DMA descriptors).  An initial `apple_ans` foundation now
+   NVMMU, TCB/DMA descriptors).  An `apple_ans` foundation now
    exists (`drivers/storage/apple_ans/`, conservative attach + RTKit shmem
-   callbacks + read-only sysctls + pure TCB/queue helpers unit-tested with
-   fake registers in VM, compile/VM load only; no RTKit boot/reset or
+   callbacks + read-only sysctls + pure helpers unit-tested with fake
+   registers in VM, compile/VM load only; opt-in RTKit boot/reset path
+   implemented behind `dev.apple_ans.<unit>.boot=1` but never run; no
    hardware queue path).  Register-level facts are in
    `drivers/nvme/host/apple.c`;
    the FreeBSD NVMe core's admin/IO queue model is reusable but the Apple
@@ -484,7 +485,8 @@ Open technical questions:
     (`asahi-next`, `asahi-releng`) is the current recommendation for M1.
 13. Physical console/root constraints for a first M1 boot: FreeBSD 15.2 has
     no functional Apple ANS2 storage driver (the out-of-tree `apple_ans`
-    foundation does not attach disks) and no Apple PCIe/DWC3/USB driver, so even if the
+    foundation has an unvalidated opt-in RTKit boot/reset path but does not
+    program queues or attach disks) and no Apple PCIe/DWC3/USB driver, so even if the
     kernel loads from an ESP it cannot mount a root filesystem (expected
     `mountroot` panic). A standalone m1n1/U-Boot boot has no host-side serial
     port; m1n1 proxy provides a USB virtual UART, while the display path is

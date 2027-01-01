@@ -467,8 +467,9 @@ Current modules:
   modules in dependency order and unloads them in reverse.  Consumer
   `shmem_setup` is mandatory (no DMA-coherent fallback); `rtkit-helper` is
   not ported and DCP/ACIO consumers do not exist yet.  The SMC core below
-  is the first RTKit consumer; the `apple_ans` foundation below supplies
-  `shmem_setup`/`shmem_destroy` callbacks but creates no RTKit instance.
+  is the first RTKit consumer; the `apple_ans` driver below supplies
+  `shmem_setup`/`shmem_destroy` callbacks and creates an RTKit instance only
+  after an explicit opt-in `dev.apple_ans.<unit>.boot=1` write.
 * `apple_pmgr` (`drivers/soc/apple_pmgr/`): PMGR power-state and reset
   controller for `apple,t8103-pmgr-pwrstate` / `apple,pmgr-pwrstate` nodes
   inside the parent PMGR `simple-mfd`/`syscon` block; ported from Asahi
@@ -516,27 +517,38 @@ Current modules:
   `target` (RPM).  Only `flt ` and `ioft` keys are supported (upstream
   conversions).  Upstream's unsafe `fan_control` write path is not ported;
   no hwmon midlayer (no `sensors(1)` database) and no fan-control attributes.
-* `apple_ans` (`drivers/storage/apple_ans/`): initial ANS2 NVMe platform
-  controller foundation for `apple,t8103-nvme-ans2` / `apple,nvme-ans2`,
-  an independent BSD-2-Clause implementation written from hardware/register/
-  NVMe facts (the GPL-2.0 Asahi `drivers/nvme/host/apple.c` and GPL-2.0+
-  U-Boot `drivers/nvme/nvme_apple.c` were consulted for facts only; no code
+* `apple_ans` (`drivers/storage/apple_ans/`): ANS2 NVMe platform
+  controller foundation with an explicit opt-in RTKit boot/reset path for
+  `apple,t8103-nvme-ans2` / `apple,nvme-ans2`, an independent BSD-2-Clause
+  implementation written from hardware/register/NVMe facts (the GPL-2.0
+  Asahi `drivers/nvme/host/apple.c` and GPL-2.0+ U-Boot
+  `drivers/nvme/nvme_apple.c` were consulted for facts only; no code
   copied).  Conservative attach: `apple_pmgr_power_on_consumer()`, maps
   `nvme`/`ans` windows, allocates IRQ resource 0 without a handler, resolves
   `apple,sart` (not DART), mailbox (`apple_mbox_get(dev, 0)`) and PMGR reset
-  handle (never asserted/deasserted); read-only sysctls (`nvme_base`,
-  `nvme_size`, `ans_base`, `ans_size`, `irq`, `boot_status`, `coproc_ctrl`,
-  `nvme_cap`); RTKit `shmem_setup`/`shmem_destroy` callbacks using coherent
-  single-segment busdma memory + SART allow-list add/remove.  **No**
-  `apple_rtkit_init`/boot/wake/shutdown, register writes, queue/NVMMU/TCB
-  programming, interrupt handler or namespace/disk attachment.  `make
-  check-ans` is a separate host-side DTB audit (T32,
-  `tests/logs/ans-dtb-audit-2027-01-01.log`).
+  handle; diagnostic sysctls (`nvme_base`, `nvme_size`, `ans_base`,
+  `ans_size`, `irq`, `boot_status`, `coproc_ctrl`, `nvme_cap`,
+  `boot_result`, `last_boot_status`, `boot`); RTKit
+  `shmem_setup`/`shmem_destroy` callbacks using coherent single-segment
+  busdma memory + SART allow-list add/remove.  **Attach does no RTKit
+  init/boot and no register writes.**  Writing 1 to
+  `dev.apple_ans.<unit>.boot` triggers the opt-in path: lazy
+  `apple_rtkit_init()`, reject crashed RTKit, clean shutdown of a running
+  RTKit + clear `RUN`, then PMGR reset assert -> `apple_rtkit_reinit()` ->
+  deassert -> set `RUN` -> `apple_rtkit_boot()` (or `apple_rtkit_wake()`
+  without reset if CPU `RUN` is already set), polling boot status
+  `0xde71ce55` every 1 ms up to 1000 ms; values other than 1 are rejected;
+  detach shuts down/clears `RUN`/frees an RTKit instance created by this
+  path.  **No** automatic RTKit boot/reset at attach, no queue/NVMMU/TCB
+  programming, no interrupt handler, no namespace/disk attachment or
+  shutdown handler.  `make check-ans` is a separate host-side DTB audit
+  (T32, `tests/logs/ans-dtb-audit-2027-01-01.log`).
 * `apple_sart`, `apple_mailbox`, `apple_ans`, `apple_dart` and `apple_smc`
   call `apple_pmgr_power_on_consumer(dev)` during attach and declare
   `MODULE_DEPEND(..., apple_pmgr, 1, 1, 1)`; `apple_rtkit` is a library and
   relies on its consumers (the SMC core is the first; `apple_ans` supplies
-  ops/shmem callbacks but does not create an RTKit instance yet) to power
+  ops/shmem callbacks and creates an RTKit instance only after an explicit
+  opt-in boot sysctl write) to power
   domains; `apple_ans` also depends on `apple_sart`, `apple_mailbox` and
   `apple_rtkit`; `apple_smc_hwmon` depends on `apple_smc`.
   All eight modules have only been compile/load-tested in QEMU `virt`, which
@@ -545,15 +557,14 @@ Current modules:
   syscon/power/reset transitions, DART reset/fault/bypass paths, SMC
   probe/RTKit/SRAM/key/sysctl paths, SMC child-device creation/attachment,
   hwmon sensor registration/sysctl reads/conversions, ANS2 attach/window/
-  reset/IRQ/SART/busdma-shmem paths and all hardware behavior remain
-  untested.  Latest transcript:
+  reset/IRQ/SART/busdma-shmem paths, the opt-in RTKit/reset/boot path and
+  all hardware behavior remain untested.  Latest transcript:
   `tests/logs/drivers-vm-build-ans-2027-01-01.log` (T33; all eight modules,
-  source archive SHA-256 `d818a77c…2886` after adding the pure
-  `apple_ans_desc.h` helper header; `apple_ans.ko` 19,432 bytes SHA-256
-  `9a9c2572…410e` unchanged — a separate userland fake-register descriptor
-  unit test (`make vm-ans-unit`, T34, log
-  `tests/logs/ans-desc-unit-2027-01-01.log`) exercises those helpers;
-  previous final SoC log
+  source archive SHA-256 `b1977f1b…88e7` after adding the opt-in RTKit
+  boot/reset path; `apple_ans.ko` 24,448 bytes SHA-256 `3523b61d…4e40` —
+  a separate userland fake-register helper unit test (`make vm-ans-unit`,
+  T34, log `tests/logs/ans-desc-unit-2027-01-01.log`, 881 checks) exercises
+  the boot-decision and TCB/queue helpers; previous final SoC log
   `tests/logs/drivers-vm-build-smc-hwmon-final-2026-12-31.log`, T31; initial
   T30 log `drivers-vm-build-smc-hwmon-2026-12-31.log`; T28 SMC log
   `drivers-vm-build-smc-2026-12-31.log`; DART log
@@ -568,11 +579,13 @@ paths (and `apple_dart` would reset unlocked DARTs and block their DMA until
 bypass/translation is programmed; `apple_smc` would initialize the SMC and
 enable notifications, and `apple_smc_hwmon` would register sensor sysctls
 that read SMC keys; `apple_ans` would power on the `ans`/`apcie0` PMGR
-domains, map the ANS2 windows and resolve SART/mailbox/reset — its register
-accesses are read-only but attach still mutates power state and no ANS2
-behavior is validated).  Do not install or load these modules on Apple
-hardware without an approved test plan (`docs/RECOVERY.md`,
-`docs/TESTING.md` §6).
+domains, map the ANS2 windows and resolve SART/mailbox/reset — attach itself
+performs no register writes, but it still mutates PMGR power state, and the
+explicit `dev.apple_ans.<unit>.boot=1` action would assert/reset the PMGR
+reset, start RTKit and write ANS/NVMe registers; no ANS2 behavior is
+validated).  Do not install or load these modules, and never write the
+`apple_ans` `boot` sysctl on Apple hardware, without an approved test plan
+(`docs/RECOVERY.md`, `docs/TESTING.md` §6).
 
 ## 8. Upstream reference checkouts
 

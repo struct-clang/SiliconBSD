@@ -48,11 +48,12 @@ API: `apple_sart.h` (`apple_sart_add_allowed_region`,
 `apple_sart_remove_allowed_region`, `apple_sart_from_phandle`).
 Consumers resolve the `apple,sart = <&sart>` phandle with
 `apple_sart_from_phandle()` and must depend on the `apple_sart` module.
-The initial ANS2 foundation (`drivers/storage/apple_ans/`) resolves the
+The ANS2 driver (`drivers/storage/apple_ans/`) resolves the
 `apple,sart` phandle and wires `apple_sart_add_allowed_region()` /
 `apple_sart_remove_allowed_region()` into its RTKit shared-memory
 callbacks; those callbacks have not executed because no RTKit instance is
-created in QEMU `virt` or on hardware yet.
+created at attach and the opt-in `dev.apple_ans.<unit>.boot=1` path has not
+been run in QEMU `virt` or on hardware.
 
 ## `apple_mailbox`
 
@@ -137,9 +138,11 @@ FreeBSD port adaptations and caveats:
   declared on the mailbox node itself.)
 * `rtkit-helper` (SRAM/DMA `apple,rtk-helper-asc4`) is **not** ported.
   The SMC core driver (`apple_smc`) is the first consumer wired to this
-  core; the ANS2 foundation in `drivers/storage/apple_ans/` provides the
-  RTKit ops (`shmem_setup`/`shmem_destroy`) but does not call
-  `apple_rtkit_init()`/`boot()` yet.  DCP and ACIO consumers do not exist.
+  core; the ANS2 driver in `drivers/storage/apple_ans/` provides the RTKit
+  ops (`shmem_setup`/`shmem_destroy`) and an **opt-in** boot/reset path
+  that calls `apple_rtkit_init()`/`reinit()`/`boot()`/`wake()`/`shutdown()`
+  only after an explicit write to `dev.apple_ans.<unit>.boot` (never at
+  attach; unexecuted in VM/hardware).  DCP and ACIO consumers do not exist.
 * Only compile + `kldload`/`kldunload` are tested in QEMU `virt` (T22, log
   `tests/logs/drivers-vm-build-rtkit-2026-12-31.log`).  There is no RTKit
   mailbox node in QEMU `virt`, so management messages, completions,
@@ -214,8 +217,9 @@ FreeBSD port adaptations and caveats:
   DT node has no `power-domains`, so that call is a no-op there).  The ANS2
   foundation in `drivers/storage/apple_ans/` is also a PMGR consumer: it
   powers its `ans`/`apcie0` domains and acquires its PMGR reset handle at
-  attach (reset never asserted; domains not powered off on detach), and has
-  a `MODULE_DEPEND` on `apple_pmgr`.  No PCIe/USB/DCP consumer exists yet.
+  attach (attach never asserts/deasserts reset; only the explicit opt-in
+  boot path may; domains not powered off on detach), and has a
+  `MODULE_DEPEND` on `apple_pmgr`.  No PCIe/USB/DCP consumer exists yet.
   The SART/mailbox/ANS2 attach-time power-on calls have **not executed**
   because those DT nodes are absent in QEMU `virt`, and domains are not
   powered off on detach (no refcounting).

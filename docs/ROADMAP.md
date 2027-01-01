@@ -87,14 +87,16 @@ docs + infrastructure.
     shmem/buffer requests and crash handling are unexercised; RTKit is a
     library with no own PMGR handling (consumers must power their domains);
     `rtkit-helper` not ported; SMC core below is the first consumer, and the
-    ANS2 foundation supplies ops/shmem callbacks without creating an RTKit
-    instance; DCP/ACIO consumers do not exist; not hardware-tested.
+    ANS2 driver supplies ops/shmem callbacks and creates an RTKit instance
+    only after an explicit opt-in `dev.apple_ans.<unit>.boot=1` write
+    (unexecuted); DCP/ACIO consumers do not exist; not hardware-tested.
   * [x] Wire SART region allocation into the ANS2 foundation's RTKit
     `shmem_setup`/`shmem_destroy` callbacks (`drivers/storage/apple_ans/`)
     using coherent single-segment busdma memory and
     `apple_sart_add_allowed_region()`/`apple_sart_remove_allowed_region()`.
-    **Unexecuted**: no RTKit instance is created yet and QEMU `virt` has no
-    ANS2/SART node; compile + module load/unload only (T33,
+    **Unexecuted**: an RTKit instance is created only by the explicit opt-in
+    boot sysctl (below) and QEMU `virt` has no ANS2/SART node; compile +
+    module load/unload only (T33,
     `tests/logs/drivers-vm-build-ans-2027-01-01.log`).
   * [ ] Validate SART region allocation with a live ANS2/RTKit boot path on
     physical hardware.
@@ -117,11 +119,11 @@ docs + infrastructure.
     hardware-tested.
   * [~] Wire remaining PMGR helpers into RTKit consumers (ANS2/DCP/ACIO) and
     future PCIe/USB/DCP/ANS consumers; validate on physical hardware.  The
-    ANS2 foundation (`drivers/storage/apple_ans/`) calls
+    ANS2 driver (`drivers/storage/apple_ans/`) calls
     `apple_pmgr_power_on_consumer()` for its `ans`/`apcie0` domains and
-    acquires its PMGR reset handle at attach (never asserted/deasserted);
-    unexecuted in VM and not hardware-tested.  DCP/ACIO consumers not
-    started.
+    acquires its PMGR reset handle at attach; reset assert/deassert happens
+    only via the explicit opt-in boot/reset path (unexecuted in VM and not
+    hardware-tested).  DCP/ACIO consumers not started.
   * Not ported: `apple-pmgr-misc.c` (only t6000/t6020 compatibles, not M1)
     and cpufreq/cpuidle.
 - [~] Native DART driver (bypass first, then page tables).
@@ -159,31 +161,41 @@ docs + infrastructure.
     `/soc/nvme@27bcc0000` node with `nvme`/`ans` windows, SART phandle
     `0xa4` (not DART), mailbox phandle `0xa3`, PMGR domains `ans2`/`apcie_st`
     and reset phandle `0x79`, DT order and required load order.
-  * [x] Initial `drivers/storage/apple_ans/` foundation (independent
-    BSD-2-Clause implementation from hardware/register/NVMe facts; no GPL
-    code copied): conservative attach (PMGR power-on, `nvme`/`ans` mapping,
-    IRQ resource allocation without handler, SART/mailbox/PMGR-reset
-    resolution), read-only sysctls, RTKit `shmem_setup`/`shmem_destroy`
-    callbacks via coherent busdma + SART allow-list.  No
-    `apple_rtkit_init`/boot/wake/shutdown, no reset assert/deassert, no
-    register writes, no queue/NVMMU/TCB programming, no interrupt handler or
+  * [x] `drivers/storage/apple_ans/` foundation (independent BSD-2-Clause
+    implementation from hardware/register/NVMe facts; no GPL code copied):
+    conservative attach (PMGR power-on, `nvme`/`ans` mapping, IRQ resource
+    allocation without handler, SART/mailbox/PMGR-reset resolution),
+    diagnostic sysctls, RTKit `shmem_setup`/`shmem_destroy` callbacks via
+    coherent busdma + SART allow-list.  **Attach performs no RTKit
+    init/boot/wake/shutdown, no reset assert/deassert and no register
+    writes**; no queue/NVMMU/TCB programming, no interrupt handler and no
     disk/namespace attachment.  Builds and loads/unloads in QEMU `virt`
     (T33, `tests/logs/drivers-vm-build-ans-2027-01-01.log`); no hardware
-    path executed; not hardware-tested.
+    path executed; not hardware-tested.  The opt-in boot/reset path below
+    is only triggered by an explicit sysctl write.
   * [x] Pure TCB/queue descriptor helpers (`apple_ans_desc.h`) and userland
     unit harness with fake NVMe registers in the FreeBSD build VM
     (`make vm-ans-unit`, `scripts/ans_desc_test_vm.py`, T34,
-    `tests/logs/ans-desc-unit-2027-01-01.log`): 871 checks pass for T8103
-    setup values, TCB layout/clearing/DMA flags, per-tag/per-queue
-    isolation, 64-tag bounds, admin depth-2/IO depth-64 completion phase
-    wrap and NVMMU invalidation.  Corrects the TCB geometry to a per-queue
-    64-slot `0x2000` array at `0x80` pitch (U-Boot's `0x4000`/count-127
-    discrepancy documented).  **Fake-register unit test only** — helpers
-    are not wired into attach; no Apple MMIO, busdma, SART, IRQ or hardware
-    path executed; not hardware-tested.
-  * [ ] Explicit RTKit boot/reset path (clean shutdown before reset, PMGR
-    reset assert/reinit/deassert, coprocessor RUN, boot-status poll),
-    opt-in until validated.
+    `tests/logs/ans-desc-unit-2027-01-01.log`): 881 checks pass for boot
+    status/action decisions, T8103 setup values, TCB layout/clearing/DMA
+    flags, per-tag/per-queue isolation, 64-tag bounds, admin depth-2/IO
+    depth-64 completion phase wrap and NVMMU invalidation.  Corrects the
+    TCB geometry to a per-queue 64-slot `0x2000` array at `0x80` pitch
+    (U-Boot's `0x4000`/count-127 discrepancy documented).  **Fake-register
+    unit test only** — queue helpers are not wired into attach; no Apple
+    MMIO, busdma, SART, IRQ or hardware path executed; not hardware-tested.
+  * [x] Explicit opt-in RTKit boot/reset path: write 1 to
+    `dev.apple_ans.<unit>.boot` lazily creates RTKit, rejects crashed RTKit,
+    cleanly shuts down a running RTKit before reset, asserts PMGR reset,
+    calls `apple_rtkit_reinit()`, deasserts reset, sets coprocessor `RUN`
+    and calls `apple_rtkit_boot()`, or uses `apple_rtkit_wake()` without
+    resetting when CPU `RUN` is already set; polls boot status for
+    `0xde71ce55` every 1 ms up to 1000 ms; rejects writes other than 1;
+    detach shuts down/clears `RUN`/frees an RTKit instance created by the
+    path.  Pure status/action helpers unit-tested in T34.  **Not triggered
+    by attach, and not executed in VM or on hardware** (QEMU `virt` has no
+    ANS2); compile + module load/unload T33 only.  No queue/NVMMU/TCB
+    programming, interrupt handler or disk/namespace attachment.
   * [ ] Admin/IO queues, NVMMU TCB, interrupt handling, read-only
     identify/namespace probe; then disk attachment and writable root.
   * [ ] Validate read-only storage path on physical M1 with user approval.

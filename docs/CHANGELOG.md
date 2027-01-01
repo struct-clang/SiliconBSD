@@ -3,7 +3,7 @@
 All notable changes to SiliconBSD are documented here.
 Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
 
-## [Unreleased] — 2027-01-01 (Milestone 3: ANS2 DT audit + initial `apple_ans` foundation)
+## [Unreleased] — 2027-01-01 (Milestone 3: ANS2 DT audit + `apple_ans` foundation and opt-in RTKit boot/reset)
 
 ### Added
 
@@ -27,16 +27,18 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   with `apple_pmgr_power_on_consumer()`, maps `nvme`/`ans` windows, allocates
   IRQ resource 0 without a handler, resolves SART (not DART) via
   `apple_sart_from_phandle()`, mailbox via `apple_mbox_get(dev, 0)` and PMGR
-  reset via `hwreset_get_by_ofw_idx()` (reset never asserted), registers
+  reset via `hwreset_get_by_ofw_idx()` (attach never asserts/deasserts it;
+  the opt-in boot/reset path below may), registers
   read-only sysctls (`nvme_base`, `nvme_size`, `ans_base`, `ans_size`, `irq`,
   `boot_status`, `coproc_ctrl`, `nvme_cap`), and supplies RTKit
   `shmem_setup`/`shmem_destroy` callbacks using page-aligned coherent
   single-segment busdma memory plus `apple_sart_add_allowed_region()`/
   `apple_sart_remove_allowed_region()`.  `MODULE_DEPEND` on `apple_pmgr`,
-  `apple_sart`, `apple_mailbox`, `apple_rtkit`.  **No**
-  `apple_rtkit_init`/boot/wake/shutdown, no reset assert/deassert, no
-  register writes, no queue/NVMMU/TCB programming, no interrupt handler and
-  no namespace/disk attachment.  `apple_ans.h` records T8103 offsets
+  `apple_sart`, `apple_mailbox`, `apple_rtkit`.  **Attach performs no
+  RTKit init/boot/wake/shutdown, no reset assert/deassert and no register
+  writes** (the explicit opt-in boot/reset path below is only triggered by a
+  separate sysctl write); no queue/NVMMU/TCB programming, no interrupt
+  handler and no namespace/disk attachment.  `apple_ans.h` records T8103 offsets
   (`0x44` RUN bit4, `0x1210`, `0x1300 == 0xde71ce55`, `0x1304`, `0x24008`,
   `0x24908`..`0x24910`, `0x28100`..`0x28120`), admin depth 2, combined
   64-tag space, per-queue 64-slot `0x2000` TCB array at 0x80 pitch and the
@@ -44,21 +46,38 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   naming and its `0x4000`-byte/count-127 TCB allocation are documented and
   not relied upon.
 * `drivers/storage/apple_ans/apple_ans_desc.h` — pure, hardware-independent
-  ANS2 TCB/queue descriptor helpers (no MMIO/bus access): T8103 setup values
-  (`LINEAR_SQ_CTRL`, `MAX_PEND_CMDS_CTRL`, `NVMMU_NUM_TCBS`, `AQA`),
-  completion-ring phase/head tracking with wrap toggle, tag-to-TCB lookup
-  bounded to 64 tags, TCB clear and `apple_ans_tcb_prepare()` (opcode 0,
-  command id/length/PRP1/PRP2, DMA flags 0 / from-device bit 0 /
-  to-device bit 1).  Included by `apple_ans.c` but **not called by the
-  hardware attach path**; no register writes or TCB programming on
+  ANS2 boot-decision and TCB/queue descriptor helpers (no MMIO/bus access):
+  boot status `0xde71ce55` recognition, clean-shutdown-before-reset and
+  reset-vs-wake decisions; T8103 setup values (`LINEAR_SQ_CTRL`,
+  `MAX_PEND_CMDS_CTRL`, `NVMMU_NUM_TCBS`, `AQA`), completion-ring
+  phase/head tracking with wrap toggle, tag-to-TCB lookup bounded to 64
+  tags, TCB clear and `apple_ans_tcb_prepare()` (opcode 0, command
+  id/length/PRP1/PRP2, DMA flags 0 / from-device bit 0 / to-device bit 1).
+  Boot decisions drive only the opt-in path; queue helpers are **not called
+  by the hardware attach path**; no register writes or TCB programming on
   hardware.
+* Explicit opt-in ANS2 RTKit boot/reset path in `apple_ans.c` — attach
+  remains conservative, but writing `1` to `dev.apple_ans.<unit>.boot`
+  (reads 1 while RTKit reports running, 0 otherwise; other values rejected)
+  lazily calls `apple_rtkit_init()`, rejects crashed RTKit with `EIO`,
+  cleanly shuts down a running RTKit instance and clears coprocessor `RUN`,
+  then either asserts PMGR reset -> calls `apple_rtkit_reinit()` -> deasserts
+  reset -> sets `RUN` (`0x44` bit 4) -> calls `apple_rtkit_boot()`, or calls
+  `apple_rtkit_wake()` without reset when CPU `RUN` is already set; polls
+  boot status `0x1300` every 1 ms up to 1000 ms for `0xde71ce55`; exposes
+  `boot_result` / `last_boot_status`; serializes with an `sx` lock; detach
+  shuts down/clears `RUN`/frees any RTKit instance created this way.  No
+  queue/NVMMU/TCB programming, interrupt handler, namespace/disk attachment
+  or shutdown handler; **never triggered by attach and unexecuted in VM or
+  on hardware**.
 * `tests/unit/ans_desc_test.c` + `scripts/ans_desc_test_vm.py` +
   `make vm-ans-unit` — userland unit test compiled and run in the FreeBSD
   15.2 build VM against fake NVMe registers and fake admin/IO TCB arrays:
-  871 checks covering layout/offsets, setup values, TCB clear/prepare/DMA
-  flags, per-tag and per-queue isolation, 64-tag bounds, admin depth-2 and
-  IO depth-64 CQ phase wrap, and NVMMU invalidation; no Apple MMIO,
-  `bus_space`, busdma, SART, IRQ or driver path.
+  881 checks covering boot status/action decisions, layout/offsets, setup
+  values, TCB clear/prepare/DMA flags, per-tag and per-queue isolation,
+  64-tag bounds, admin depth-2 and IO depth-64 CQ phase wrap, and NVMMU
+  invalidation; no Apple MMIO, `bus_space`, busdma, SART, IRQ or driver
+  path.
 * `drivers/storage/Makefile`, top-level `drivers/Makefile` (`SUBDIR= soc
   storage`), `drivers/storage/README.md`; `scripts/build_drivers_vm.py` now
   packs `drivers/` (archive root `drivers/`), builds `soc/` and `storage/`,
@@ -84,25 +103,28 @@ Format: Keep a Changelog style, newest first. Dates are ISO-8601 (local).
   order mbox 63/SART 64 before ANS2 65; no warnings.  Static DTB check only;
   no driver/MMIO/PMGR/SART/mailbox/RTKit/IRQ/queue path executed.
 * T33: **PASS** (`scripts/build_drivers_vm.py --log
-  tests/logs/drivers-vm-build-ans-2027-01-01.log`, rebuilt after adding
-  `apple_ans_desc.h`) — source archive SHA-256 `d818a77c…2886` (initial
-  archive `6bca4138…b89b`); all eight modules built with `-Werror`; all
-  module hashes unchanged including `apple_ans.ko` 19,432 bytes SHA-256
-  `9a9c2572…410e`; all eight loaded in order id=2..9 (`apple_ans` id=6 as
-  `simplebus/apple_ans`), unloaded reverse id=9..2 with RC=0 and clean
-  poweroff.  **Compile + module registration/load/unload only**: QEMU `virt`
-  has no ANS2/SART/mailbox/RTKit/PMGR nodes, so probe/attach, PMGR power-on,
-  MMIO mapping, IRQ allocation, SART/mailbox/reset lookup, busdma/SART
-  shmem callbacks and all other hardware paths are unexecuted; no Apple
-  hardware touched; not hardware-tested.
+  tests/logs/drivers-vm-build-ans-2027-01-01.log`, rebuilt after adding the
+  opt-in RTKit boot/reset path and boot-decision helpers) — source archive
+  SHA-256 `b1977f1b…88e7` (prior archive `d818a77c…2886` after
+  `apple_ans_desc.h`, initial archive `6bca4138…b89b`); all eight modules
+  built with `-Werror`; other modules unchanged; `apple_ans.ko` 24,448 bytes
+  SHA-256 `3523b61d…4e40`; all eight loaded in order id=2..9 (`apple_ans`
+  id=6 as `simplebus/apple_ans`), unloaded reverse id=9..2 with RC=0 and
+  clean poweroff.  **Compile + module registration/load/unload only**: QEMU
+  `virt` has no ANS2/SART/mailbox/RTKit/PMGR nodes, so probe/attach, PMGR
+  power-on, MMIO mapping, IRQ allocation, SART/mailbox/reset lookup,
+  busdma/SART shmem callbacks, the opt-in RTKit/reset/boot path and all
+  other hardware paths are unexecuted; no Apple hardware touched; not
+  hardware-tested.
 * T34: **PASS** (`make vm-ans-unit`,
-  `tests/logs/ans-desc-unit-2027-01-01.log`) — userland descriptor/ring
-  unit test (`ans_desc_test.c` against `apple_ans.h`/`apple_ans_desc.h` and
-  a fake NVMe register/TCB model) built with `cc -std=gnu11 -O2 -Wall
-  -Wextra -Werror` in the FreeBSD 15.2 build VM; `ANS_DESC_UNIT_RESULT=PASS
-  checks=871 failures=0`; clean poweroff.  **Fake-register unit test only**:
-  no Apple MMIO, `bus_space`, busdma, SART, IRQ or `apple_ans` probe/attach
-  path executed; no Apple hardware touched; not hardware-tested.
+  `tests/logs/ans-desc-unit-2027-01-01.log`) — userland boot-decision and
+  descriptor/ring unit test (`ans_desc_test.c` against
+  `apple_ans.h`/`apple_ans_desc.h` and a fake NVMe register/TCB model)
+  built with `cc -std=gnu11 -O2 -Wall -Wextra -Werror` in the FreeBSD 15.2
+  build VM; `ANS_DESC_UNIT_RESULT=PASS checks=881 failures=0`; clean
+  poweroff.  **Fake-register unit test only**: no Apple MMIO, `bus_space`,
+  busdma, SART, IRQ, reset or `apple_ans` probe/attach path executed; no
+  Apple hardware touched; not hardware-tested.
 
 ## [Unreleased] — 2026-12-31 (Milestone 3: SMC child cells + hwmon sensor cell)
 

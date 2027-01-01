@@ -130,6 +130,35 @@ test_constants_and_layout(void)
 }
 
 static void
+test_boot_helpers(void)
+{
+	CHECK(apple_ans_boot_status_ok(APPLE_ANS_BOOT_STATUS_OK) == 1,
+	    "boot status OK recognised");
+	CHECK(apple_ans_boot_status_ok(0) == 0, "zero boot status not OK");
+	CHECK(apple_ans_boot_status_ok(0xde71ce54U) == 0,
+	    "boot status off-by-one not OK");
+	CHECK(apple_ans_boot_status_ok(0xffffffffU) == 0,
+	    "all-ones boot status not OK");
+
+	CHECK(apple_ans_boot_needs_shutdown(1) == 1,
+	    "running RTKit must be shut down before reset");
+	CHECK(apple_ans_boot_needs_shutdown(0) == 0,
+	    "stopped RTKit needs no shutdown");
+
+	/* Running RTKit: always shut down then reset, CPU RUN bit irrelevant. */
+	CHECK(apple_ans_boot_action(1, 1) == APPLE_ANS_BOOT_ACTION_RESET,
+	    "running+CPU running must reset after shutdown");
+	CHECK(apple_ans_boot_action(1, 0) == APPLE_ANS_BOOT_ACTION_RESET,
+	    "running+CPU stopped must reset after shutdown");
+	/* Stopped RTKit and stopped CPU: full reset + RUN + boot. */
+	CHECK(apple_ans_boot_action(0, 0) == APPLE_ANS_BOOT_ACTION_RESET,
+	    "stopped RTKit+CPU stopped must reset");
+	/* Stopped RTKit but CPU already running: never assert reset. */
+	CHECK(apple_ans_boot_action(0, 1) == APPLE_ANS_BOOT_ACTION_WAKE,
+	    "stopped RTKit+CPU running must wake without reset");
+}
+
+static void
 test_register_values_and_fake_regs(void)
 {
 	struct fake_ans f;
@@ -413,6 +442,7 @@ int
 main(void)
 {
 	test_constants_and_layout();
+	test_boot_helpers();
 	test_register_values_and_fake_regs();
 	test_queue_ring();
 	test_tcb_prepare();
